@@ -45,7 +45,7 @@ impl Environment {
                     Ok(Value::Script(script))
                 } else {
                     let markup = crate::code_generator::generate_fragment(element, self)?;
-                    Ok(Value::Component(markup))
+                    Ok(Value::Component(std::rc::Rc::new(markup)))
                 }
             }
         }

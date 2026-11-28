@@ -60,7 +60,7 @@ pub fn render_element(
 
     let document = evaluate_options(options, env)?;
     let value = env.evaluate(component)?;
-    let Some(markup) = value.as_markup() else {
+    let Ok(markup) = value.into_markup() else {
         return Err(RuntimeError::new(
             line,
             "render() expects an element or a component value.",

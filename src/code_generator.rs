@@ -39,16 +39,18 @@ fn append_children(
                 TopLevel::Expr(expr) => {
                     let value = env.evaluate(expr)?;
                     // Component values are generated markup, not user text:
-                    // insert their parts raw so a bound button/div keeps its
-                    // tags and its styles/scripts still reach head and end.
-                    if let Some(markup) = value.as_markup() {
-                        out.append(&markup);
-                    } else {
-                        let text = stringify(&value);
-                        if escape_text {
-                            out.body.push_str(&escape_html(&text));
-                        } else {
-                            out.body.push_str(&text);
+                    // insert them raw, by pointer, so a bound button/div keeps
+                    // its tags, its styles/scripts still reach head and end,
+                    // and its HTML is not copied.
+                    match value.into_markup() {
+                        Ok(markup) => out.append_shared(&markup),
+                        Err(value) => {
+                            let text = stringify(&value);
+                            if escape_text {
+                                out.body.push_str(&escape_html(&text));
+                            } else {
+                                out.body.push_str(&text);
+                            }
                         }
                     }
                 }
@@ -303,14 +305,19 @@ pub fn wrap_document(markup: &Markup, options: &DocumentOptions) -> String {
         None => String::new(),
     };
 
-    format!(
-        "<!DOCTYPE html><html lang=\"{}\"><head>{}{}</head><body>{}{}</body></html>",
+    // The one place a document's text is assembled: shared components are
+    // followed and written here, once.
+    let mut html = format!(
+        "<!DOCTYPE html><html lang=\"{}\"><head>{}",
         escape_html(&options.lang),
-        title,
-        markup.head,
-        markup.body,
-        markup.end
-    )
+        title
+    );
+    markup.write_head(&mut html);
+    html.push_str("</head><body>");
+    markup.write_body(&mut html);
+    markup.write_end(&mut html);
+    html.push_str("</body></html>");
+    html
 }
 
 // Generate the HTML document for an element AST with the default boilerplate.
