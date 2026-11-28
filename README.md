@@ -319,6 +319,11 @@ left operand is falsey, and `or` skips it when the left operand is truthy.
   error with exit code 70.
 - `+` accepts either two numbers or two strings. Two strings concatenate;
   mixing a string and a number raises a runtime error with exit code 70.
+- `x = x + expr` where `x` holds a string appends to `x` in place instead of
+  building a new string, so building text in a loop is linear rather than
+  quadratic (200,000 appends: well under a second, instead of minutes). The
+  result and errors are the same as ordinary assignment: `x` is read first, the
+  right side runs once, and a non-string right side is the same `+` error.
 - Division follows IEEE 754 behavior: dividing a positive or negative number by
   zero produces `inf` or `-inf`, and `0 / 0` produces `NaN`.
 - Equality (`==`, `!=`) accepts values of any types; values of different types
