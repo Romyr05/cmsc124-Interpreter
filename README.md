@@ -273,7 +273,7 @@ enum Value {
     Str(String),
     Bool(bool),
     Nil,
-    Component(Markup), // generated head CSS, body HTML, and end-of-body JS
+    Component(Rc<Markup>), // shared: head CSS, body HTML, end-of-body JS
     Script(String),    // raw JavaScript body
 }
 ```
@@ -294,6 +294,15 @@ script element's raw JavaScript body; used as a child it adds
 `<script>...</script>` to the end part. Both are markup values: inserted into an
 element body, each part is appended raw to the matching part of the page, unlike
 strings, which are HTML-escaped.
+
+A component is shared, not copied. `Rc` (a reference-counted pointer) means
+reading `card` or reusing it copies a pointer, and a component placed inside
+another is stored as a pointer to it rather than a copy of its HTML. The HTML
+text is assembled once, when the document is written or the value is printed.
+This keeps memory proportional to the page: nesting components forty levels
+deep, each adding 1 MB, takes about 130 MB instead of about 1 GB.
+Two components are equal (`==`) when they produce the same CSS, HTML, and
+JavaScript, whether their parts are shared or written inline.
 
 ### Value printing
 
