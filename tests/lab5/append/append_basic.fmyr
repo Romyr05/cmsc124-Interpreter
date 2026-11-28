@@ -1,0 +1,5 @@
+# x = x + string appends; the right side may read x itself
+let s = "a"
+s = s + "b"
+s = s + s
+print(s)   # expect: abab

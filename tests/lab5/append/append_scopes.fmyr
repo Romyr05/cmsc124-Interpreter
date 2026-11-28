@@ -1,0 +1,9 @@
+# the append updates the nearest binding, like any assignment
+let s = "a"
+if (true) {
+  s = s + "b"
+  let s = "x"
+  s = s + "y"
+  print(s)   # expect: xy
+}
+print(s)   # expect: ab

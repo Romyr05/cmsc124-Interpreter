@@ -1,0 +1,1 @@
+s = s + "a"   # expect runtime error: Undefined variable 's'.

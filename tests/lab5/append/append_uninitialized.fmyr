@@ -1,0 +1,2 @@
+let s
+s = s + "a"   # expect runtime error: Variable 's' used before assignment.
