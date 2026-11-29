@@ -5,14 +5,31 @@ use crate::evaluator::{is_truthy, stringify};
 use crate::parser::TopLevel;
 use crate::render;
 use crate::token_types::TokenType;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-// One scope: the bindings declared in this block. None means the name was
-// declared with `let x` but has not been assigned yet.
+// A scope shared by everyone who can still reach it: the code running in it
+// and its child scopes.
+type ScopeRef = Rc<RefCell<Scope>>;
+
+// One scope: the bindings declared in this block, plus the scope around it.
+// None as a value means the name was declared with `let x` but has not been
+// assigned yet. parent is None only for the global scope.
 #[derive(Default)]
-struct Scope {
+pub struct Scope {
     values: HashMap<String, Option<Value>>,
+    parent: Option<ScopeRef>,
+}
+
+impl Scope {
+    fn child_of(parent: &ScopeRef) -> ScopeRef {
+        Rc::new(RefCell::new(Scope {
+            values: HashMap::new(),
+            parent: Some(Rc::clone(parent)),
+        }))
+    }
 }
 
 // Whether execution should keep going or stop. render() will return Stop after
@@ -23,13 +40,13 @@ pub enum Flow {
     Stop,
 }
 
-// The interpreter's state. Scopes form a stack: the global scope is index 0 and
-// the innermost block is the last element. Lookups walk the stack from the back,
-// assignments update the nearest matching scope, and leaving a block just pops
-// its scope. This replaces the old Rc<RefCell<Scope>> parent chain, so there is
-// no runtime borrow checking and no manual parent restoration.
+// The interpreter's state. Scopes form a parent chain: each scope points to
+// the one around it, ending at the global scope. `current` is the scope code
+// is running in right now. A scope is freed when nothing points to it any
+// more. Unlike a stack, this lets a scope outlive its block, which closures
+// will need.
 pub struct Environment {
-    scopes: Vec<Scope>,
+    current: ScopeRef,
     // Source file being run. render() uses it to choose the sibling .html
     // output path; the REPL has no source file, so this stays None there.
     source_path: Option<PathBuf>,
@@ -38,7 +55,7 @@ pub struct Environment {
 impl Default for Environment {
     fn default() -> Self {
         Environment {
-            scopes: vec![Scope::default()],
+            current: Rc::new(RefCell::new(Scope::default())),
             source_path: None,
         }
     }
@@ -49,8 +66,8 @@ impl Environment {
     // the program. Errors still do not depend on it.
     pub fn for_source(path: impl Into<PathBuf>) -> Self {
         Environment {
-            scopes: vec![Scope::default()],
             source_path: Some(path.into()),
+            ..Environment::default()
         }
     }
 
@@ -60,25 +77,46 @@ impl Environment {
         self.source_path.as_deref()
     }
 
-    // Run `work` in a new scope, then pop it. Popping happens whether `work`
-    // succeeds or fails, so an error leaves the environment at the outer scope.
+    // Run `work` with `scope` as the current scope, then switch back to the
+    // previous one, whether `work` succeeds or fails.
+    fn in_scope<T>(
+        &mut self,
+        scope: ScopeRef,
+        work: impl FnOnce(&mut Environment) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        let outer = std::mem::replace(&mut self.current, scope);
+        let result = work(self);
+        self.current = outer;
+        result
+    }
+
+    // Run `work` in a new scope nested in the current one (a block: element
+    // body, if branch, while iteration). The outer scope is restored after.
     pub fn in_new_scope<T>(
         &mut self,
         work: impl FnOnce(&mut Environment) -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
-        self.scopes.push(Scope::default());
-        let result = work(self);
-        self.scopes.pop();
-        result
+        let scope = Scope::child_of(&self.current);
+        self.in_scope(scope, work)
+    }
+
+    // The nearest scope, from current outward, that has `name`.
+    fn find_scope(&self, name: &str) -> Option<ScopeRef> {
+        let mut scope = Rc::clone(&self.current);
+        loop {
+            if scope.borrow().values.contains_key(name) {
+                return Some(scope);
+            }
+            let parent = scope.borrow().parent.clone();
+            scope = parent?;
+        }
     }
 
     // Search from the innermost scope outward. The innermost match wins:
     // outer None = no scope has the name; inner None = declared but no value yet.
-    pub(crate) fn lookup(&self, name: &str) -> Option<&Option<Value>> {
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.values.get(name))
+    pub(crate) fn lookup(&self, name: &str) -> Option<Option<Value>> {
+        let scope = self.find_scope(name)?;
+        scope.borrow().values.get(name).cloned()
     }
 
     // run one statement. Shared by the runner (top level), element bodies, and
@@ -119,7 +157,13 @@ impl Environment {
                 name,
                 initializer,
                 line,
-            } => self.declare(name, initializer.as_ref(), *line)?,
+            } => {
+                let value = match initializer {
+                    Some(expr) => Some(self.evaluate(expr)?),
+                    None => None,
+                };
+                self.define(name, value, *line)?;
+            }
             // an assignment prints nothing, like a declaration
             TopLevel::Assign { name, value, line } => self.assign(name, value, *line)?,
             // only the chosen branch runs; with no else, a falsey condition does nothing
@@ -164,23 +208,16 @@ impl Environment {
         })
     }
 
-    // checks whether the name already exists in the current scope only. It doesn’t check the outer scopes
-    // Evaluates first and then if fails return early
-    pub fn declare(
+    // Bind `name` in the current scope only. It doesn't check the outer scopes,
+    // so an inner `let x` may shadow an outer x. The value is evaluated by the
+    // caller first, so a failed initializer creates nothing.
+    fn define(
         &mut self,
         name: &str,
-        initializer: Option<&Expr>,
+        value: Option<Value>,
         line: usize,
     ) -> Result<(), RuntimeError> {
-        let value = match initializer {
-            Some(expr) => Some(self.evaluate(expr)?),
-            None => None,
-        };
-        // only the innermost scope counts: an inner `let x` may shadow an outer x
-        let scope = self
-            .scopes
-            .last_mut()
-            .expect("environment always has a global scope");
+        let mut scope = self.current.borrow_mut();
         if scope.values.contains_key(name) {
             return Err(RuntimeError::new(
                 line,
@@ -191,8 +228,6 @@ impl Environment {
         Ok(())
     }
 
-    // computes the new value, then searches for an existing binding to update.
-    // starts in the current scope and moves outward if necessary
     // name = value: evaluate first (an error leaves every scope untouched), then
     // update the nearest scope, innermost outward, that already has the name.
     // Never creates a binding; the new value may be a different type.
@@ -200,19 +235,23 @@ impl Environment {
         if let Some(result) = self.try_append_in_place(name, value) {
             return result;
         }
-        let value = self.evaluate(value)?; // Evaluates right hand side first
-        // update the nearest scope that already has the name, innermost first
-        for scope in self.scopes.iter_mut().rev() {
-            if let Some(slot) = scope.values.get_mut(name) {
-                *slot = Some(value);
-                return Ok(());
+        // Evaluates right hand side first. No scope is borrowed while it runs,
+        // because evaluating an element literal can assign too.
+        let value = self.evaluate(value)?;
+        match self.find_scope(name) {
+            Some(scope) => {
+                scope
+                    .borrow_mut()
+                    .values
+                    .insert(name.to_string(), Some(value));
+                Ok(())
             }
+            // searched every scope: assignment must not create the name
+            None => Err(RuntimeError::new(
+                line,
+                format!("Undefined variable '{}'.", name),
+            )),
         }
-        // searched every scope: assignment must not create the name
-        Err(RuntimeError::new(
-            line,
-            format!("Undefined variable '{}'.", name),
-        ))
     }
 
     // Fast path for `x = x + expr` when x holds a string: append to x's own
@@ -221,9 +260,9 @@ impl Environment {
     // linear, because String grows its capacity by doubling.
     //
     // Returns None when the statement is not that shape or x is not a string,
-    // so the normal path runs and reports its usual errors. When it does run,
-    // results and errors match the normal path: x is read first, the right side
-    // is evaluated once, and a non-string right side is the same `+` error.
+    // so the normal path runs and reports its usual errors. When it does run, results and errors match the normal
+    // path: x is read first, the right side is evaluated once, and a non-string
+    // right side is the same `+` error.
     fn try_append_in_place(
         &mut self,
         name: &str,
@@ -239,8 +278,11 @@ impl Environment {
         };
         if operator.token_type != TokenType::Plus
             || !matches!(left.as_ref(), Expr::Variable { name: left_name, .. } if left_name == name)
-            || !matches!(self.lookup(name), Some(Some(Value::Str(_))))
         {
+            return None;
+        }
+        let scope = self.find_scope(name)?;
+        if !matches!(scope.borrow().values.get(name), Some(Some(Value::Str(_)))) {
             return None;
         }
 
@@ -259,12 +301,7 @@ impl Environment {
         // only element literals run statements inside an expression, and an
         // element plus anything is an error. So x still holds the string
         // checked above.
-        if let Some(Some(Value::Str(text))) = self
-            .scopes
-            .iter_mut()
-            .rev()
-            .find_map(|scope| scope.values.get_mut(name))
-        {
+        if let Some(Some(Value::Str(text))) = scope.borrow_mut().values.get_mut(name) {
             text.push_str(&right);
         }
         Some(Ok(()))

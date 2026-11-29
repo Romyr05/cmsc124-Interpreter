@@ -25,7 +25,7 @@ impl Environment {
             } => self.eval_binary(operator, left, right),
             // look the name up, innermost scope first; missing everywhere -> undefined
             Expr::Variable { name, line } => match self.lookup(name) {
-                Some(Some(value)) => Ok(value.clone()),
+                Some(Some(value)) => Ok(value),
                 // declared with `let x` but never given a value
                 Some(None) => Err(RuntimeError::new(
                     *line,
