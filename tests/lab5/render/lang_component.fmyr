@@ -1,0 +1,2 @@
+let b = button() { "x" }
+render(b, lang = b)   # expect runtime error: lang expects text, not a component.

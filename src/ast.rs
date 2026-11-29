@@ -89,3 +89,30 @@ pub enum Expr<'a> {
         element: Box<Element<'a>>,
     },
 }
+
+impl<'a> Expr<'a> {
+    // Source line the expression starts on, when it has one. Literals are built
+    // without a token, so callers choose their own fallback for those.
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            Expr::Literal { .. } => None,
+            Expr::Unary { operator, .. } => Some(operator.line),
+            Expr::Binary { operator, .. } => Some(operator.line),
+            Expr::Grouping { expression } => expression.line(),
+            Expr::Variable { line, .. } => Some(*line),
+            Expr::Element { element } => Some(element.line),
+        }
+    }
+}
+
+// Whether the expression could ever produce markup. Only element literals and
+// variables can: a literal, a unary, or a binary expression is always a plain
+// value. render() uses this to reject impossible roots while parsing and keeps
+// the runtime check for variables, whose value is unknown until they run.
+pub fn can_be_component(expr: &Expr<'_>) -> bool {
+    match expr {
+        Expr::Element { .. } | Expr::Variable { .. } => true,
+        Expr::Grouping { expression } => can_be_component(expression),
+        Expr::Literal { .. } | Expr::Unary { .. } | Expr::Binary { .. } => false,
+    }
+}

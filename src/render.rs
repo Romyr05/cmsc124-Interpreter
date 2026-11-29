@@ -27,13 +27,24 @@ fn write_document(html: &str, source: &Path, line: usize) -> Result<PathBuf, Run
 
 // Evaluate title/lang in the enclosing scope before the element body runs.
 // Options are parsed at most once each, so plain assignment is unambiguous.
+// `line` is the render statement, used only if an option expression has no line.
 fn evaluate_options(
     options: &[RenderOption<'_>],
     env: &mut Environment,
+    line: usize,
 ) -> Result<DocumentOptions, RuntimeError> {
     let mut document = DocumentOptions::default();
     for option in options {
-        let value = stringify(&env.evaluate(&option.value)?);
+        let value = env.evaluate(&option.value)?;
+        // title and lang are document text, not markup: accepting a component
+        // would put escaped tags inside <title> or the lang attribute.
+        if value.is_markup() {
+            return Err(RuntimeError::new(
+                option.value.line().unwrap_or(line),
+                format!("{} expects text, not a component.", option.kind.name()),
+            ));
+        }
+        let value = stringify(&value);
         match option.kind {
             RenderOptionKind::Title => document.title = Some(value),
             RenderOptionKind::Lang => document.lang = value,
@@ -58,7 +69,7 @@ pub fn render_element(
         .map(Path::to_path_buf)
         .ok_or_else(|| RuntimeError::new(line, "render() requires running a .fmyr file."))?;
 
-    let document = evaluate_options(options, env)?;
+    let document = evaluate_options(options, env, line)?;
     let value = env.evaluate(component)?;
     if !value.is_markup() {
         return Err(RuntimeError::new(

@@ -1,0 +1,2 @@
+let b = button() { "x" }
+render(b, title = b)   # expect runtime error: title expects text, not a component.
