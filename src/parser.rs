@@ -1172,6 +1172,8 @@ fn expr_depth(expr: &Expr<'_>) -> usize {
             let arguments = arguments.iter().map(expr_depth).max().unwrap_or(0);
             1 + expr_depth(callee).max(arguments)
         }
+        // a string opens no level; its parts are literals and variables
+        Expr::Interpolated { parts, .. } => parts.iter().map(expr_depth).max().unwrap_or(0),
     }
 }
 
