@@ -1,0 +1,1 @@
+render(1 + 2)   # expect error: render() expects an element or a component value.
