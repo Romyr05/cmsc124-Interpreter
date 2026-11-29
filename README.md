@@ -381,8 +381,11 @@ pass it to `render`.
   - `render(div() { text() { "Hello" } })`
   - `let card = div() { text() { "Hello" } }` then `render(card, title = "Card")`
   - A script component renders as `<script>...</script>` in the document body.
-  - `render()` is a parse error. A non-component value such as `render(5)` is a
-    runtime error (exit 70): `render() expects an element or a component value.`
+  - `render()` is a parse error. Expressions that can never be a component are
+    also parse errors (exit 65), for example `render(5)`, `render(1 + 2)`, or
+    `render(-x)`: `render() expects an element or a component value.` A variable
+    is only checked at runtime, so `let x = 5` then `render(x)` is a runtime
+    error (exit 70) with the same message.
 - Optional named parameters customize the document boilerplate:
   - `title`: evaluated in the enclosing scope, converted with the normal value-printing
     rules, HTML-escaped, and written as `<title>...</title>` inside `<head>`.
@@ -393,7 +396,10 @@ pass it to `render`.
     wrapper is unchanged: `<head></head>` and `<html lang="html">`.
   - Parameter expressions run before the component expression, so they cannot read
     bindings declared inside an inline element body. A component variable was
-    already evaluated when its binding ran, so its snapshot is unaffected.
+    already evaluated when its binding ran, so its snapshot is unaffected. A side
+    effect in the inline body, such as a `print`, happens after the parameters run.
+  - `title` and `lang` must be plain text. A component value is a runtime error
+    (exit 70): `title expects text, not a component.` (`lang` reports the same way.)
 - `render` is allowed only at top level. It is a parse error inside an element or control-flow body.
 - A source file may contain at most one render; a second one is a parse error (exit 65).
 - Output path: the source file with its extension replaced by `.html`. `examples/demo.fmyr` writes `examples/demo.html`; an existing file is overwritten.
@@ -412,6 +418,9 @@ pass it to `render`.
   `</script>`. Expression values use the normal value-printing rules and are inserted
   **raw**, without HTML escaping. Consecutive expression values are separated by a
   newline so separate DSL strings do not merge into one JavaScript statement.
+- A literal `</` in the generated body is written as `<\/`, because the HTML parser
+  ends a script at the first `</` even inside a JavaScript string. JavaScript reads
+  `<\/` the same as `</`, and the document keeps its closing tag.
 - A top-level script prints a complete default document to stdout, like any other
   element. To attach JavaScript to a rendered page, nest the script inside the
   element passed to `render`.
