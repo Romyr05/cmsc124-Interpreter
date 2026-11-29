@@ -138,7 +138,8 @@ impl Environment {
     ) -> Result<T, RuntimeError> {
         let outer = std::mem::replace(&mut self.current, scope);
         let result = work(self);
-        self.current = outer;
+        let finished = std::mem::replace(&mut self.current, outer);
+        release_if_unreachable(&finished);
         result
     }
 
@@ -457,6 +458,41 @@ impl Environment {
             text.push_str(&right);
         }
         Some(Ok(()))
+    }
+}
+
+// Called when a block or call has just ended and `scope` is no longer current.
+//
+// A function declared in a scope captures that scope and is stored in it, so
+// the two point at each other and Rc alone never frees them. Rc counts
+// references but can't see that they form a closed loop.
+//
+// This checks for that loop: every reference to the scope, apart from our own
+// handle, comes from a function stored in the scope that nothing else holds.
+// Then no running code, child scope, or outside value can reach the scope, so
+// clearing its bindings is safe: that drops those functions, which drops their
+// references, and the scope is freed. If anything else still holds the scope
+// or one of those functions (makeCounter returning inc), nothing changes.
+//
+// Only this direct loop is broken. A longer one, such as a function made in an
+// inner block and assigned to an outer variable, is still kept until exit.
+fn release_if_unreachable(scope: &ScopeRef) {
+    let self_references = scope
+        .borrow()
+        .values
+        .values()
+        .filter(|value| match value {
+            Some(Value::Function(function)) => {
+                Rc::strong_count(function) == 1 && Rc::ptr_eq(&function.closure, scope)
+            }
+            _ => false,
+        })
+        .count();
+    if self_references > 0 && Rc::strong_count(scope) == 1 + self_references {
+        // take the map out before dropping it, so no borrow is held while the
+        // functions (and their references to this scope) are dropped
+        let values = std::mem::take(&mut scope.borrow_mut().values);
+        drop(values);
     }
 }
 

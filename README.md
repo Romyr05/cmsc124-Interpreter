@@ -669,8 +669,13 @@ The Rust implementation is a parent chain: each `Scope` is an
 `Rc<RefCell<Scope>>` holding its bindings and a pointer to its parent, and it is
 freed when nothing (running code, a child scope, or a function) points to it.
 A stack could not do this, because a stack frees scopes strictly in reverse
-order. A function stored in the scope it captured forms a reference cycle, so
-that scope is only freed when the process exits.
+order. A function stored in the scope it captured forms a reference cycle,
+which `Rc` alone never frees. So when a block or call ends, the interpreter
+checks whether the only references left to its scope come from its own
+functions that nothing else holds; if so, it clears the scope and both are
+freed. A helper declared in a loop or a called function is therefore freed
+with it. Longer cycles, such as a function made in an inner block and
+assigned to an outer variable, are still kept until the process exits.
 
 The scope tests provide concrete traces:
 
