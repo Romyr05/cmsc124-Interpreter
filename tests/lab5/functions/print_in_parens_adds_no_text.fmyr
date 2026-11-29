@@ -1,0 +1,9 @@
+# Parentheses around print(x) don't change it: still no text in the HTML.
+div() {
+  (print("side"))
+  ((print("again")))
+  "page"
+}
+# expect: side
+# expect: again
+# expect: <!DOCTYPE html><html lang="html"><head></head><body><div>page</div></body></html>

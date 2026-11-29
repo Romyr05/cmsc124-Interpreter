@@ -188,8 +188,13 @@ impl Environment {
 
 // A call that gives null, such as print(x), shows nothing: the REPL and
 // --eval do not echo it, and an element body adds no text for it (#93).
+// Parentheses don't change that: (print(x)) is silent too.
 pub(crate) fn is_silent_call(expr: &Expr<'_>, value: &Value) -> bool {
-    matches!(expr, Expr::Call { .. }) && *value == Value::Nil
+    match expr {
+        Expr::Grouping { expression } => is_silent_call(expression, value),
+        Expr::Call { .. } => *value == Value::Nil,
+        _ => false,
+    }
 }
 
 // For bool values
