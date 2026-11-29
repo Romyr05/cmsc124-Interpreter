@@ -453,10 +453,17 @@ impl Environment {
         };
 
         // The right side runs no function (checked above), so it cannot have
-        // changed x: x still holds the string checked above.
-        if let Some(Some(Value::Str(text))) = scope.borrow_mut().values.get_mut(name) {
-            text.push_str(&right);
-        }
+        // changed x: x still holds the string checked above. If that ever stops
+        // being true, it is an interpreter bug, so fail loudly instead of
+        // silently skipping the append.
+        let mut scope = scope.borrow_mut();
+        let Some(Some(Value::Str(text))) = scope.values.get_mut(name) else {
+            unreachable!(
+                "'{}' stopped being a string during an in-place append",
+                name
+            );
+        };
+        text.push_str(&right);
         Some(Ok(()))
     }
 }
