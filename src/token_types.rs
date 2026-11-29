@@ -78,6 +78,32 @@ impl<'a> Token<'a> {
     }
 }
 
+impl Token<'_> {
+    // The same operator token, with its text taken from a fixed string
+    // instead of the source. Operators are the only tokens the AST keeps, so
+    // this lets the AST outlive the source text it was parsed from.
+    pub fn to_static_operator(self) -> Token<'static> {
+        let lexeme = match self.token_type {
+            TokenType::Plus => "+",
+            TokenType::Minus => "-",
+            TokenType::Star => "*",
+            TokenType::Slash => "/",
+            TokenType::Caret => "^",
+            TokenType::Equality => "==",
+            TokenType::NotEqual => "!=",
+            TokenType::Less => "<",
+            TokenType::LessEqual => "<=",
+            TokenType::Greater => ">",
+            TokenType::GreaterEqual => ">=",
+            TokenType::LogicAnd => "and",
+            TokenType::LogicOr => "or",
+            TokenType::Not => "not",
+            other => unreachable!("{:?} is not an operator", other),
+        };
+        Token::new(self.token_type, lexeme, self.line)
+    }
+}
+
 impl fmt::Display for Token<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:?}({:?})", self.token_type, self.lexeme)

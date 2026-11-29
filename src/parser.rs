@@ -160,20 +160,22 @@ impl<'a> Parser<'a> {
     }
 
     // ---------- grammar rules ----------
-    // Every rule returns Expr<'a> so the result borrows from the source
-    // text ('a), NOT from the &mut self borrow.
+    // Every rule returns Expr<'static>: the AST borrows nothing from the
+    // source text, because operator tokens are copied with to_static_operator.
+    // So a function body can outlive the line it came from (the REPL frees
+    // each line after running it). Errors still borrow the source ('a).
 
     // assignment is a statement; which is our decisin  , so `=` is not part of
     // the expression grammar: `let y = (x = 5)` is a parse error
-    fn expression(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn expression(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         self.logic_or()
     }
 
-    fn logic_and(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn logic_and(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.logic_not()?;
 
         while self.consume_on_type(&[TokenType::LogicAnd]) {
-            let operator = *self.previous();
+            let operator = self.previous().to_static_operator();
             self.skip_newlines();
             let right = self.logic_not()?;
             node = Expr::Binary {
@@ -185,11 +187,11 @@ impl<'a> Parser<'a> {
         Ok(node)
     }
 
-    fn logic_or(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn logic_or(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.logic_and()?;
 
         while self.consume_on_type(&[TokenType::LogicOr]) {
-            let operator = *self.previous();
+            let operator = self.previous().to_static_operator();
             self.skip_newlines();
             let right = self.logic_and()?;
             node = Expr::Binary {
@@ -202,10 +204,10 @@ impl<'a> Parser<'a> {
     }
 
     // not (unary prefix): not not a works
-    fn logic_not(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn logic_not(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         match self.peek().token_type {
             TokenType::Not => {
-                let operator = *self.advance();
+                let operator = self.advance().to_static_operator();
                 let right = self.logic_not()?;
                 Ok(Expr::Unary {
                     operator,
@@ -216,7 +218,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn comparisons(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn comparisons(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.term()?;
         while self.consume_on_type(&[
             TokenType::Equality,
@@ -226,7 +228,7 @@ impl<'a> Parser<'a> {
             TokenType::Greater,
             TokenType::GreaterEqual,
         ]) {
-            let operator = *self.previous();
+            let operator = self.previous().to_static_operator();
             self.skip_newlines();
             let right = self.term()?;
             node = Expr::Binary {
@@ -239,11 +241,11 @@ impl<'a> Parser<'a> {
     }
 
     // - and +
-    fn term(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn term(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.factor()?;
 
         while self.consume_on_type(&[TokenType::Minus, TokenType::Plus]) {
-            let operator = *self.previous();
+            let operator = self.previous().to_static_operator();
             self.skip_newlines();
             let right = self.factor()?;
             node = Expr::Binary {
@@ -256,11 +258,11 @@ impl<'a> Parser<'a> {
     }
 
     // * and /
-    fn factor(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn factor(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.unary()?;
 
         while self.consume_on_type(&[TokenType::Star, TokenType::Slash]) {
-            let operator = *self.previous();
+            let operator = self.previous().to_static_operator();
             self.skip_newlines();
             let right = self.unary()?;
             node = Expr::Binary {
@@ -273,10 +275,10 @@ impl<'a> Parser<'a> {
     }
 
     //for those --x works
-    fn unary(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn unary(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         match self.peek().token_type {
             TokenType::Minus => {
-                let operator = *self.advance();
+                let operator = self.advance().to_static_operator();
                 let right = self.unary()?;
                 Ok(Expr::Unary {
                     operator,
@@ -288,12 +290,12 @@ impl<'a> Parser<'a> {
     }
 
     // ^ (right-associative: 2^3^2 = 2^(3^2))
-    fn exponent(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn exponent(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let node = self.call()?;
 
         match self.peek().token_type {
             TokenType::Caret => {
-                let operator = *self.advance();
+                let operator = self.advance().to_static_operator();
                 self.skip_newlines();
                 let right = self.unary()?;
                 Ok(Expr::Binary {
@@ -308,7 +310,7 @@ impl<'a> Parser<'a> {
 
     // call -> primary ( "(" arguments? ")" )*
     // A call is a postfix operator, so f(1), make()() and (g)(1) all parse.
-    fn call(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn call(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.primary()?;
         while self.is_type(TokenType::LeftParen) {
             let paren = *self.advance();
@@ -332,7 +334,7 @@ impl<'a> Parser<'a> {
     }
 
     // numbers
-    fn primary(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+    fn primary(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         // TODO: add proper error handling, strings, and parentheses
         match self.peek().token_type {
             TokenType::Number | TokenType::Float => {
@@ -413,7 +415,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn element(&mut self) -> Result<Element<'a>, ParseError<'a>> {
+    fn element(&mut self) -> Result<Element<'static>, ParseError<'a>> {
         let kind = *self.peek();
         if !is_element_keyword(kind.token_type) {
             return Err(ParseError {
@@ -515,7 +517,7 @@ impl<'a> Parser<'a> {
         allow_elements: bool,
         what: &str,
         elements_error: &str,
-    ) -> Result<Vec<TopLevel<'a>>, ParseError<'a>> {
+    ) -> Result<Vec<TopLevel<'static>>, ParseError<'a>> {
         self.expect(
             TokenType::LeftBrace,
             &format!("Expected '{{' to start {} body", what),
@@ -544,7 +546,7 @@ impl<'a> Parser<'a> {
     // (the `if` was already consumed). `else` must be on the same line as the `}`,
     // since the newline after `}` ends the statement. A dangling else binds to the
     // nearest if: the innermost if_statement call is the one that sees it.
-    fn if_statement(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+    fn if_statement(&mut self) -> Result<TopLevel<'static>, ParseError<'a>> {
         self.expect(TokenType::LeftParen, "Expected '(' after 'if'")?;
         let condition = self.expression()?;
         self.expect(TokenType::RightParen, "Expected ')' after if condition")?;
@@ -567,7 +569,7 @@ impl<'a> Parser<'a> {
     }
 
     // while ( expression ) { statements }   (the `while` was already consumed)
-    fn while_statement(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+    fn while_statement(&mut self) -> Result<TopLevel<'static>, ParseError<'a>> {
         self.expect(TokenType::LeftParen, "Expected '(' after 'while'")?;
         let condition = self.expression()?;
         self.expect(TokenType::RightParen, "Expected ')' after while condition")?;
@@ -583,7 +585,7 @@ impl<'a> Parser<'a> {
         &mut self,
         allow_elements: bool,
         elements_error: &str,
-    ) -> Result<TopLevel<'a>, ParseError<'a>> {
+    ) -> Result<TopLevel<'static>, ParseError<'a>> {
         if self.is_type(TokenType::Render) {
             return Err(ParseError {
                 token: *self.peek(),
@@ -622,7 +624,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn attribute_list(&mut self) -> Result<Vec<Attribute<'a>>, ParseError<'a>> {
+    fn attribute_list(&mut self) -> Result<Vec<Attribute<'static>>, ParseError<'a>> {
         let mut attributes = Vec::new();
 
         // Empty parens, e.g. div() { ... }, is valid: no attributes.
@@ -642,8 +644,8 @@ impl<'a> Parser<'a> {
     // attributes keep their existing behavior (for example, duplicate color
     // declarations simply contribute two CSS declarations).
     fn push_attribute(
-        attributes: &mut Vec<Attribute<'a>>,
-        attribute: Attribute<'a>,
+        attributes: &mut Vec<Attribute<'static>>,
+        attribute: Attribute<'static>,
     ) -> Result<(), ParseError<'a>> {
         if (is_event_attribute(attribute.kind) || attribute.kind == TokenType::Src)
             && attributes
@@ -663,7 +665,7 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn attribute(&mut self) -> Result<Attribute<'a>, ParseError<'a>> {
+    fn attribute(&mut self) -> Result<Attribute<'static>, ParseError<'a>> {
         let kind = *self.peek();
         if !is_attribute_keyword(kind.token_type) {
             return Err(ParseError {
@@ -691,7 +693,7 @@ impl<'a> Parser<'a> {
 
     // parse every item in the file; on an error, record it and resume on the next line
     // so all syntax errors are reported at once
-    pub fn parse_program(&mut self) -> Result<Vec<TopLevel<'a>>, Vec<ParseError<'a>>> {
+    pub fn parse_program(&mut self) -> Result<Vec<TopLevel<'static>>, Vec<ParseError<'a>>> {
         let mut items = Vec::new();
         while !self.is_at_end() {
             match self.parse_top_level() {
@@ -711,7 +713,7 @@ impl<'a> Parser<'a> {
     }
 
     // one element or expression, ended by a newline or the end of the file
-    pub fn parse_top_level(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+    pub fn parse_top_level(&mut self) -> Result<TopLevel<'static>, ParseError<'a>> {
         let result = if self.is_at_element_start() {
             TopLevel::Element(self.element()?)
         } else if self.consume_on_type(&[TokenType::Initialize]) {
@@ -743,7 +745,7 @@ impl<'a> Parser<'a> {
     }
 
     // let NAME ( = expression )?   (the `let` was already consumed)
-    fn let_declaration(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+    fn let_declaration(&mut self) -> Result<TopLevel<'static>, ParseError<'a>> {
         let name = *self.expect(TokenType::Identifier, "Expected variable name after 'let'")?;
         // `= expression` is optional: `let x` declares x with no value yet
         let initializer = if self.consume_on_type(&[TokenType::Equal]) {
@@ -765,7 +767,7 @@ impl<'a> Parser<'a> {
     }
 
     // NAME = expression   (nothing consumed yet; is_at_assignment checked the first two tokens)
-    fn assignment_statement(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+    fn assignment_statement(&mut self) -> Result<TopLevel<'static>, ParseError<'a>> {
         let name = *self.advance();
         self.advance(); // the '='
         self.skip_newlines(); // a line may end right after '=', like after an operator
@@ -785,7 +787,7 @@ impl<'a> Parser<'a> {
 
     // a bare expression on its own; a '=' right after it means the left side
     // wasn't a plain name, e.g. `(1 + 2) = 3`
-    fn expression_statement(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+    fn expression_statement(&mut self) -> Result<TopLevel<'static>, ParseError<'a>> {
         let expr = self.expression()?;
         if self.is_type(TokenType::Equal) {
             return Err(ParseError {
@@ -804,7 +806,7 @@ impl<'a> Parser<'a> {
     }
 
     // function NAME ( params? ) block   (nothing consumed yet)
-    fn function_declaration(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+    fn function_declaration(&mut self) -> Result<TopLevel<'static>, ParseError<'a>> {
         self.advance(); // the 'function'
         let name = *self.advance(); // is_at_function_declaration checked it is a name
         let def = self.function_rest(Some(name.lexeme.to_string()), name.line)?;
@@ -818,7 +820,7 @@ impl<'a> Parser<'a> {
         &mut self,
         name: Option<String>,
         line: usize,
-    ) -> Result<Rc<FunctionDef<'a>>, ParseError<'a>> {
+    ) -> Result<Rc<FunctionDef<'static>>, ParseError<'a>> {
         self.expect(TokenType::LeftParen, "Expected '(' before parameters")?;
         let mut params: Vec<String> = Vec::new();
         if !self.is_type(TokenType::RightParen) {
@@ -856,7 +858,7 @@ impl<'a> Parser<'a> {
 
     // return expression?   (the `return` was already consumed)
     // With nothing before the end of the line or the '}', it returns null.
-    fn return_statement(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+    fn return_statement(&mut self) -> Result<TopLevel<'static>, ParseError<'a>> {
         let keyword = *self.previous();
         if !self.in_function {
             return Err(ParseError {
@@ -885,7 +887,7 @@ impl<'a> Parser<'a> {
     // The root is required. It can be an element literal or a component variable;
     // expressions that can never be markup (literals, a + b, -x) are rejected here,
     // and variables are checked at runtime once their value is known.
-    fn render_statement(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+    fn render_statement(&mut self) -> Result<TopLevel<'static>, ParseError<'a>> {
         let keyword = *self.previous();
         if self.seen_render {
             return Err(ParseError {
@@ -921,8 +923,8 @@ impl<'a> Parser<'a> {
 
     // ( "," IDENTIFIER "=" expression )* after the render component.
     // title and lang stay ordinary identifiers everywhere outside this list.
-    fn render_options(&mut self) -> Result<Vec<RenderOption<'a>>, ParseError<'a>> {
-        let mut options: Vec<RenderOption<'a>> = Vec::new();
+    fn render_options(&mut self) -> Result<Vec<RenderOption<'static>>, ParseError<'a>> {
+        let mut options: Vec<RenderOption<'static>> = Vec::new();
         while self.consume_on_type(&[TokenType::Comma]) {
             let name = *self.expect(
                 TokenType::Identifier,
