@@ -56,4 +56,8 @@
     print("say \"hi\"")   # say "hi"   (before: the \" ended the string)
     ```
 
-5. Escapes are decoded before JavaScript sees them, so inside a `script()` string a JavaScript `\n` is written `\\n`.
+5. Strings written inside `script()`/`style()` stay raw, so JavaScript and CSS are written as usual (`'a\nb'`, `/\d+/`). Only `\"` becomes `"`.
+    ```
+    script() { "console.log('a\nb')" }   # the browser gets console.log('a\nb')
+    ```
+6. Because of that, bad escapes are checked by the parser instead of the scanner; the error shows its line once #75 lands.

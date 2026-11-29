@@ -1,4 +1,4 @@
-# an unknown escape is a static error with a line number
+# an unknown escape is a syntax error (exit 65); parse errors get line numbers with #75
 print("ok")
-print("a\zb")    # expect error: [line 3] Error: Invalid escape sequence: \z
+print("a\zb")    # expect error: Error at 'a\zb': Invalid escape sequence: \z
 # expect nothing

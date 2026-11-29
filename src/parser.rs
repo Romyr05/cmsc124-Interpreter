@@ -5,7 +5,7 @@ use crate::errors::ParseError;
 use crate::keyword_list::{
     attribute_name, element_name, is_attribute_keyword, is_element_keyword, is_event_attribute,
 };
-use crate::scanner::decode_escapes;
+use crate::scanner::{decode_escapes, decode_quotes_only};
 use crate::token_types::{Token, TokenType};
 use std::rc::Rc;
 
@@ -45,6 +45,9 @@ pub struct Parser<'a> {
     // while bodies), but not in an element body, even one inside a function
     in_function: bool,
     in_element: bool,
+    // inside a script or style body: strings there are JavaScript or CSS and
+    // keep their backslashes (see decode_quotes_only)
+    raw_strings: bool,
     // how many nesting levels the parser is inside right now (see MAX_NESTING)
     nesting: usize,
 }
@@ -105,6 +108,7 @@ impl<'a> Parser<'a> {
             seen_render: false,
             in_function: false,
             in_element: false,
+            raw_strings: false,
             nesting: 0,
         }
     }
@@ -429,8 +433,17 @@ impl<'a> Parser<'a> {
 
             TokenType::String => {
                 // the lexeme is the raw text between the quotes; decode \n, \" ...
-                let raw = self.advance().lexeme;
-                let s = decode_escapes(raw);
+                // except inside a script or style body, where it stays JS/CSS
+                let token = *self.advance();
+                let s = if self.raw_strings {
+                    decode_quotes_only(token.lexeme)
+                } else {
+                    decode_escapes(token.lexeme).map_err(|ch| ParseError {
+                        token,
+                        // escape_debug shows a line break as \n
+                        message: format!("Invalid escape sequence: \\{}", ch.escape_debug()),
+                    })?
+                };
                 Ok(Expr::Literal {
                     value: Value::Str(s),
                 })
@@ -545,8 +558,13 @@ impl<'a> Parser<'a> {
         } else {
             // an element body builds HTML, so `return` inside it is an error
             let outer = std::mem::replace(&mut self.in_element, true);
+            let outer_raw = std::mem::replace(
+                &mut self.raw_strings,
+                matches!(kind.token_type, TokenType::Script | TokenType::Style),
+            );
             let children = self.body(allow_elements, body_name, elements_error);
             self.in_element = outer;
+            self.raw_strings = outer_raw;
             children?
         };
 

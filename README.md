@@ -145,7 +145,7 @@ expression operator.
 | Kind | Syntax | Produces |
 |---|---|---|
 | number | e.g. `42`, `3.14` | Numeric value (int or float, `Token::Number`) |
-| string | double-quoted, e.g. `"hello"`; literal newlines allowed; escapes `\"` `\\` `\n` `\t` are decoded, any other escape is a syntax error (exit 65) | String value |
+| string | double-quoted, e.g. `"hello"`; literal newlines allowed; escapes `\"` `\\` `\n` `\t` are decoded, any other escape is a syntax error (exit 65). Inside a `script`/`style` body, strings stay raw (see script) | String value |
 | boolean | `true`, `false` | Boolean value (`Token::Boolean`) |
 | null | `null` | Absence-of-value / null reference (`Token::Null`) |
 
@@ -484,16 +484,19 @@ pass it to `render`.
   that variable as the final expression.
 - `src` links a JavaScript file instead of writing it in the body; see
   [src](#src). Other non-event attributes are parsed but ignored.
-- Strings keep the normal literal rules: `\"` `\\` `\n` `\t` are decoded, and literal
-  newlines are allowed. Use single quotes for JavaScript string literals (or `\"`).
-  Escapes are decoded before the JavaScript sees them, so a JavaScript `\n` inside a
-  JavaScript string is written `\\n` in Framyr. A literal
+- Strings written inside the body are raw JavaScript (#59): backslashes reach the
+  browser unchanged, so `"console.log('a\nb')"` and `"let re = /\d+/"` work as
+  typed, and no escape is rejected. Only `\"` becomes `"`, because a Framyr string
+  can't hold a `"` any other way (single quotes work too). Literal newlines are
+  allowed. The raw rule is for strings written in the body only: a string bound
+  outside (`let js = "a\nb"`) was decoded where it was written. A literal
   `</script>` in the JavaScript closes the HTML tag early; it is not escaped.
 
 ### style
 
 - Syntax: `style() { ... }`, usable anywhere an element is allowed. The body is
-  raw CSS, with the same rules as a `script` body: expression values are inserted
+  raw CSS, with the same rules as a `script` body: strings written in it stay raw
+  (CSS escapes such as `\201C` are kept), expression values are inserted
   without escaping and separated by newlines, nested elements are a parse error
   (`Elements are not allowed inside a style body`), and a component value used
   as a direct expression is a runtime error.

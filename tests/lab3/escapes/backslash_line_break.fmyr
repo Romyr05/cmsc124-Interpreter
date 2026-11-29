@@ -1,4 +1,4 @@
 # a backslash at the end of a line is not an escape: there is no line continuation
 print("a\
-b")    # expect error: [line 2] Error: Invalid escape sequence: \\n
+b")    # expect error: Invalid escape sequence: \\n
 # expect nothing
