@@ -43,3 +43,15 @@
 11. String append fast path is skipped when the right side has a call.
 12. Updated six Lab 4 tests for `print` being a native.
 13. Added 33 function tests, `examples/functions.fmyr`, and README updates.
+
+### Elements in if/while
+1. Elements are allowed inside `if`/`while` bodies. Inside an element body they join that element's HTML, in source order. (#98)
+    ```
+    div() {
+      if (logged_in) { text() { "welcome" } } else { button() { "log in" } }
+    }
+    ```
+2. At top level, an element in an `if`/`while` prints its page like a top-level element.
+3. Function, script, and style bodies still reject elements, also inside their `if`/`while`.
+
+4. Bare text in an `if`/`while` body (`if (c) { "hi" }`) still adds nothing; wrap it in an element: `text() { "hi" }`.
