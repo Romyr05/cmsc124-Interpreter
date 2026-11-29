@@ -43,3 +43,7 @@
 11. String append fast path is skipped when the right side has a call.
 12. Updated six Lab 4 tests for `print` being a native.
 13. Added 33 function tests, `examples/functions.fmyr`, and README updates.
+
+### Constants
+1. `const name = value` makes a binding that can't be reassigned: `Cannot assign to constant 'x'.` (exit 70). The value is required. An inner `let` may still shadow it. (#32)
+
