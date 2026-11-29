@@ -1,4 +1,5 @@
 use crate::environment::Function;
+use crate::natives::Native;
 use crate::parser::TopLevel;
 use crate::token_types::{Token, TokenType};
 
@@ -22,6 +23,8 @@ pub enum Value {
     // A user function: its definition plus the scope it was created in (its
     // closure). Shared through Rc, so passing a function around copies a pointer.
     Function(Rc<Function>),
+    // A built-in function written in Rust, such as print.
+    Native(Native),
 }
 
 impl Value {

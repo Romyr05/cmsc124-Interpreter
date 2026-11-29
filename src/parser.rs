@@ -50,8 +50,6 @@ pub enum TopLevel<'a> {
         initializer: Option<Expr<'a>>,
         line: usize,
     },
-    // print(expression): writes the value to the terminal, never into HTML
-    Print(Expr<'a>),
     // function name(params) { body }: binds name in the current scope, like let
     Function(Rc<FunctionDef<'a>>),
     // return expression? : leaves the function; value None means return null
@@ -613,8 +611,6 @@ impl<'a> Parser<'a> {
             self.while_statement()
         } else if self.consume_on_type(&[TokenType::Initialize]) {
             self.let_declaration()
-        } else if self.consume_on_type(&[TokenType::Print]) {
-            self.print_statement()
         } else if self.is_at_function_declaration() {
             self.function_declaration()
         } else if self.consume_on_type(&[TokenType::Return]) {
@@ -720,8 +716,6 @@ impl<'a> Parser<'a> {
             TopLevel::Element(self.element()?)
         } else if self.consume_on_type(&[TokenType::Initialize]) {
             self.let_declaration()?
-        } else if self.consume_on_type(&[TokenType::Print]) {
-            self.print_statement()?
         } else if self.is_at_function_declaration() {
             self.function_declaration()?
         } else if self.consume_on_type(&[TokenType::Return]) {
@@ -800,15 +794,6 @@ impl<'a> Parser<'a> {
             });
         }
         Ok(TopLevel::Expr(expr))
-    }
-
-    // print ( expression )
-    // statemetn not an expression
-    fn print_statement(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
-        self.expect(TokenType::LeftParen, "Expected '(' after 'print'")?;
-        let expr = self.expression()?;
-        self.expect(TokenType::RightParen, "Expected ')' after print value")?;
-        Ok(TopLevel::Print(expr))
     }
 
     // `function` followed by a name is a declaration; `function (` is a

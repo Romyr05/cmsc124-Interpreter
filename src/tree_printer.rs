@@ -13,7 +13,7 @@ pub fn print_expr(expr: &Expr<'_>) -> String {
             // the match must stay exhaustive if that changes later.
             Value::Component(markup) => markup.to_html(),
             Value::Script(js) => crate::ast::script_tag(js),
-            Value::Function(_) => crate::evaluator::stringify(value),
+            Value::Function(_) | Value::Native(_) => crate::evaluator::stringify(value),
         },
         Expr::Unary { operator, right } => parenthesize(operator.lexeme, &[right.as_ref()]),
         Expr::Binary {
@@ -85,7 +85,6 @@ pub fn print_statement(item: &TopLevel<'_>) -> String {
         TopLevel::Let {
             name, initializer, ..
         } => print_let(name, initializer.as_ref()),
-        TopLevel::Print(e) => format!("(print {})", print_expr(e)),
         TopLevel::Function(def) => print_function(def),
         TopLevel::Return { value, .. } => match value {
             Some(e) => format!("(return {})", print_expr(e)),

@@ -4,6 +4,7 @@ mod environment;
 mod errors;
 mod evaluator;
 pub mod keyword_list;
+mod natives;
 mod parser;
 mod render;
 mod repl;

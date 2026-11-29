@@ -186,6 +186,12 @@ impl Environment {
     }
 }
 
+// A call that gives null, such as print(x), shows nothing: the REPL and
+// --eval do not echo it, and an element body adds no text for it (#93).
+pub(crate) fn is_silent_call(expr: &Expr<'_>, value: &Value) -> bool {
+    matches!(expr, Expr::Call { .. }) && *value == Value::Nil
+}
+
 // For bool values
 // only false and null are falsey, everything else (0, "") is truthy
 pub(crate) fn is_truthy(value: &Value) -> bool {
@@ -223,5 +229,6 @@ pub fn stringify(value: &Value) -> String {
         Value::Component(markup) => markup.to_html(),
         Value::Script(js) => crate::ast::script_tag(js),
         Value::Function(function) => format!("{:?}", function),
+        Value::Native(native) => format!("<native fn {}>", native.name()),
     }
 }

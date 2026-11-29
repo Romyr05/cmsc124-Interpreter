@@ -1,1 +1,1 @@
-print 5    # expect error: Expected '(' after 'print'
+print 5    # expect error: Expected newline after expression

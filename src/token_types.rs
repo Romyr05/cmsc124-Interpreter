@@ -31,7 +31,6 @@ pub enum TokenType {
     Word,
     Identifier,
     Initialize,
-    Print,
     Function,
     Return,
     Render,

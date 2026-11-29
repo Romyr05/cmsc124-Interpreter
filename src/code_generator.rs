@@ -1,7 +1,7 @@
 use crate::ast::{Attribute, Element, Markup, Value, script_tag, style_tag};
 use crate::environment::Environment;
 use crate::errors::RuntimeError;
-use crate::evaluator::stringify;
+use crate::evaluator::{is_silent_call, stringify};
 use crate::keyword_list::{attribute_name, element_name, event_html_name, is_event_attribute};
 use crate::parser::TopLevel;
 use crate::token_types::TokenType;
@@ -38,6 +38,10 @@ fn append_children(
             match child {
                 TopLevel::Expr(expr) => {
                     let value = env.evaluate(expr)?;
+                    // print(x) and other calls that give null add no text
+                    if is_silent_call(expr, &value) {
+                        continue;
+                    }
                     // Component values are generated markup, not user text:
                     // insert them raw, by pointer, so a bound button/div keeps
                     // its tags, its styles/scripts still reach head and end,
@@ -85,6 +89,9 @@ fn append_raw_children(
             match child {
                 TopLevel::Expr(expr) => {
                     let value = env.evaluate(expr)?;
+                    if is_silent_call(expr, &value) {
+                        continue;
+                    }
                     // A script/style body is source code, not an HTML parent:
                     // inserting a component here would emit tags into JS/CSS.
                     if value.is_markup() {

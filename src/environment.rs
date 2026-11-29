@@ -1,7 +1,8 @@
 use crate::ast::{Expr, FunctionDef, Value};
 use crate::code_generator::generate;
 use crate::errors::RuntimeError;
-use crate::evaluator::{is_truthy, stringify};
+use crate::evaluator::{is_silent_call, is_truthy, stringify};
+use crate::natives::Native;
 use crate::parser::TopLevel;
 use crate::render;
 use crate::token_types::TokenType;
@@ -22,7 +23,7 @@ type ScopeRef = Rc<RefCell<Scope>>;
 
 // One scope: the bindings declared in this block, plus the scope around it.
 // None as a value means the name was declared with `let x` but has not been
-// assigned yet. parent is None only for the global scope.
+// assigned yet. parent is None only for the outermost (natives) scope.
 #[derive(Default)]
 pub struct Scope {
     values: HashMap<String, Option<Value>>,
@@ -76,7 +77,7 @@ pub enum Flow {
 }
 
 // The interpreter's state. Scopes form a parent chain: each scope points to
-// the one around it, ending at the global scope. `current` is the scope code
+// the one around it, ending at the natives scope. `current` is the scope code
 // is running in right now. A scope is freed when nothing points to it any more
 // (no running code, no child scope, no function), which is what lets a closure
 // keep its defining scope after that block has ended.
@@ -92,11 +93,24 @@ pub struct Environment {
 impl Default for Environment {
     fn default() -> Self {
         Environment {
-            current: Rc::new(RefCell::new(Scope::default())),
+            current: global_scope(),
             depth: 0,
             source_path: None,
         }
     }
+}
+
+// The global scope, whose parent holds the natives. Natives live one level
+// out so a program may shadow one at top level (`let length = 3`) instead of
+// getting "already declared".
+fn global_scope() -> ScopeRef {
+    let mut natives = Scope::default();
+    for native in Native::ALL {
+        natives
+            .values
+            .insert(native.name().to_string(), Some(Value::Native(native)));
+    }
+    Scope::child_of(&Rc::new(RefCell::new(natives)))
 }
 
 impl Environment {
@@ -175,15 +189,13 @@ impl Environment {
             TopLevel::Expr(expr) => {
                 let value = self.evaluate(expr)?;
 
-                // If false needs to have a print otherwise no need na
-                if print_values {
+                // print(5) shows 5, not 5 followed by null
+                if print_values && !is_silent_call(expr, &value) {
                     println!("{}", stringify(&value));
                 }
             }
             // a top-level element: its HTML is printed once the whole element is built
             TopLevel::Element(element) => println!("{}", generate(element, self)?),
-            // print writes the value to the terminal, never into the HTML
-            TopLevel::Print(expr) => println!("{}", stringify(&self.evaluate(expr)?)),
             // render builds one document, writes it beside the source file, and
             // ends interpretation by returning Flow::Stop.
             TopLevel::Render {
@@ -278,8 +290,8 @@ impl Environment {
         }))
     }
 
-    // The one call path (#89): callable check, arity check, depth check, then
-    // run. `args` were already evaluated, left
+    // The one call path for user functions and natives (#89): callable check,
+    // arity check, depth check, then run. `args` were already evaluated, left
     // to right, in the caller's scope. `line` is the call's '('.
     pub(crate) fn call(
         &mut self,
@@ -289,6 +301,7 @@ impl Environment {
     ) -> Result<Value, RuntimeError> {
         let arity = match &callee {
             Value::Function(function) => function.def.params.len(),
+            Value::Native(native) => native.arity(),
             _ => return Err(RuntimeError::new(line, "Can only call functions.")),
         };
         if args.len() != arity {
@@ -306,6 +319,7 @@ impl Environment {
         self.depth += 1;
         let result = match callee {
             Value::Function(function) => self.call_function(&function, args),
+            Value::Native(native) => native.call(args, line),
             _ => unreachable!("checked above"),
         };
         self.depth -= 1;
