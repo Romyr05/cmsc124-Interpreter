@@ -714,6 +714,7 @@ The scope tests provide concrete traces:
 - `return expression` ends the call with that value, from any depth of `if`/`while` inside the body. A bare `return`, or a body that ends without one, gives `null`.
 - Bare expressions inside a function body are evaluated but not echoed, even under `--eval`.
 - Call depth: more than 1000 nested calls is a runtime error: `Stack overflow.` (exit 70). The REPL keeps working afterwards. The interpreter runs on a thread with a 256 MB stack, so this limit is reached before the Rust stack runs out, also in debug builds.
+- Nesting depth: source that nests more than 1000 levels is a syntax error (exit 65): `Too deeply nested (the limit is 1000 levels)`. A level is a parenthesis, a unary `-` or `not`, a `^`, a call `f(...)`, a `{ }` body, an `else if`, or one more operator in a chain (`1 + 1 + ...` with 1001 operators is too deep, because each `+` makes the tree one level deeper). Without this limit, deep nesting overflowed the Rust stack and aborted the process (#53).
 - Function values: `==` is true only for the same function value, so two counters from one factory are not equal. Used as page text, a function shows as `<fn name>`.
 
 ## Native functions
