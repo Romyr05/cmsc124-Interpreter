@@ -1,0 +1,8 @@
+# components are equal when they produce the same output, shared or written inline
+let a = div() { "x" }
+let b = div() { "x" }
+print(a == b)   # expect: true
+let shared = div() { a }
+let inline = div() { div() { "x" } }
+print(shared == inline)   # expect: true
+print(a == div() { "y" })   # expect: false

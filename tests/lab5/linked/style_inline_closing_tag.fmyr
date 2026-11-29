@@ -1,0 +1,2 @@
+# inline CSS that closes its own tag would let the rest (here a script) into the page
+div() { style() { "p{} </style><script>alert(1)</script>" } }   # expect runtime error: Style body contains '</style>', which would end the style early.
