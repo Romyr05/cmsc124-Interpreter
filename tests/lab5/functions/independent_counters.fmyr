@@ -1,0 +1,15 @@
+# Each makeCounter() call makes its own count; a shared scope would print 3.
+function makeCounter() {
+  let count = 0
+  return function() {
+    count = count + 1
+    return count
+  }
+}
+let a = makeCounter()
+let b = makeCounter()
+print(a())    # expect: 1
+print(a())    # expect: 2
+print(b())    # expect: 1
+print(a == b) # expect: false
+print(a == a) # expect: true

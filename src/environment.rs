@@ -1,35 +1,90 @@
-use crate::ast::{Expr, Value};
+use crate::ast::{Expr, FunctionDef, Value};
 use crate::code_generator::generate;
 use crate::errors::RuntimeError;
-use crate::evaluator::{is_truthy, stringify};
+use crate::evaluator::{is_silent_call, is_truthy, stringify};
+use crate::natives::Native;
 use crate::parser::TopLevel;
 use crate::render;
 use crate::token_types::TokenType;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-// One scope: the bindings declared in this block. None means the name was
-// declared with `let x` but has not been assigned yet.
+// Calls deeper than this stop with a "Stack overflow." runtime error instead of
+// crashing the interpreter (#94). main.rs runs the interpreter on a thread with
+// a large stack so this limit is reached before the real stack runs out.
+const MAX_CALL_DEPTH: usize = 1000;
+
+// A scope shared by everyone who can still reach it: the code running in it,
+// its child scopes, and every function created inside it.
+type ScopeRef = Rc<RefCell<Scope>>;
+
+// One scope: the bindings declared in this block, plus the scope around it.
+// None as a value means the name was declared with `let x` but has not been
+// assigned yet. parent is None only for the outermost (natives) scope.
 #[derive(Default)]
-struct Scope {
+pub struct Scope {
     values: HashMap<String, Option<Value>>,
+    parent: Option<ScopeRef>,
 }
 
-// Whether execution should keep going or stop. render() will return Stop after
-// writing its file; every other statement currently returns Continue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl Scope {
+    fn child_of(parent: &ScopeRef) -> ScopeRef {
+        Rc::new(RefCell::new(Scope {
+            values: HashMap::new(),
+            parent: Some(Rc::clone(parent)),
+        }))
+    }
+}
+
+// A function value: its definition plus `closure`, the scope it was created
+// in. A call's scope uses `closure` as its parent, so the body sees the
+// bindings around its definition (lexical scope), not its caller's. Holding
+// the Rc also keeps that scope alive after its own block has ended.
+pub struct Function {
+    pub def: Rc<FunctionDef<'static>>,
+    closure: ScopeRef,
+}
+
+// Printed by hand: the derived version would print the closure, whose scope
+// usually holds this same function, and recurse forever.
+impl fmt::Debug for Function {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.def.name {
+            Some(name) => write!(f, "<fn {}>", name),
+            None => write!(f, "<fn>"),
+        }
+    }
+}
+
+// Two function values are equal only if they are the same function, not two
+// functions with the same code: two counters from one factory are different.
+impl PartialEq for Function {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+// Whether execution should keep going, stop the program (render), or leave
+// the current function with a value (return).
+#[derive(Debug, Clone, PartialEq)]
 pub enum Flow {
     Continue,
     Stop,
+    Return(Value),
 }
 
-// The interpreter's state. Scopes form a stack: the global scope is index 0 and
-// the innermost block is the last element. Lookups walk the stack from the back,
-// assignments update the nearest matching scope, and leaving a block just pops
-// its scope. This replaces the old Rc<RefCell<Scope>> parent chain, so there is
-// no runtime borrow checking and no manual parent restoration.
+// The interpreter's state. Scopes form a parent chain: each scope points to
+// the one around it, ending at the natives scope. `current` is the scope code
+// is running in right now. A scope is freed when nothing points to it any more
+// (no running code, no child scope, no function), which is what lets a closure
+// keep its defining scope after that block has ended.
 pub struct Environment {
-    scopes: Vec<Scope>,
+    current: ScopeRef,
+    // number of function calls running right now, for the depth limit
+    depth: usize,
     // Source file being run. render() uses it to choose the sibling .html
     // output path; the REPL has no source file, so this stays None there.
     source_path: Option<PathBuf>,
@@ -38,10 +93,24 @@ pub struct Environment {
 impl Default for Environment {
     fn default() -> Self {
         Environment {
-            scopes: vec![Scope::default()],
+            current: global_scope(),
+            depth: 0,
             source_path: None,
         }
     }
+}
+
+// The global scope, whose parent holds the natives. Natives live one level
+// out so a program may shadow one at top level (`let length = 3`) instead of
+// getting "already declared".
+fn global_scope() -> ScopeRef {
+    let mut natives = Scope::default();
+    for native in Native::ALL {
+        natives
+            .values
+            .insert(native.name().to_string(), Some(Value::Native(native)));
+    }
+    Scope::child_of(&Rc::new(RefCell::new(natives)))
 }
 
 impl Environment {
@@ -49,8 +118,8 @@ impl Environment {
     // the program. Errors still do not depend on it.
     pub fn for_source(path: impl Into<PathBuf>) -> Self {
         Environment {
-            scopes: vec![Scope::default()],
             source_path: Some(path.into()),
+            ..Environment::default()
         }
     }
 
@@ -60,50 +129,74 @@ impl Environment {
         self.source_path.as_deref()
     }
 
-    // Run `work` in a new scope, then pop it. Popping happens whether `work`
-    // succeeds or fails, so an error leaves the environment at the outer scope.
+    // Run `work` with `scope` as the current scope, then switch back to the
+    // previous one, whether `work` succeeds or fails.
+    fn in_scope<T>(
+        &mut self,
+        scope: ScopeRef,
+        work: impl FnOnce(&mut Environment) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        let outer = std::mem::replace(&mut self.current, scope);
+        let result = work(self);
+        let finished = std::mem::replace(&mut self.current, outer);
+        release_if_unreachable(&finished);
+        result
+    }
+
+    // Run `work` in a new scope nested in the current one (a block: element
+    // body, if branch, while iteration). The outer scope is restored after.
     pub fn in_new_scope<T>(
         &mut self,
         work: impl FnOnce(&mut Environment) -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
-        self.scopes.push(Scope::default());
-        let result = work(self);
-        self.scopes.pop();
-        result
+        let scope = Scope::child_of(&self.current);
+        self.in_scope(scope, work)
+    }
+
+    // The nearest scope, from current outward, that has `name`.
+    fn find_scope(&self, name: &str) -> Option<ScopeRef> {
+        let mut scope = Rc::clone(&self.current);
+        loop {
+            if scope.borrow().values.contains_key(name) {
+                return Some(scope);
+            }
+            let parent = scope.borrow().parent.clone();
+            scope = parent?;
+        }
     }
 
     // Search from the innermost scope outward. The innermost match wins:
     // outer None = no scope has the name; inner None = declared but no value yet.
-    pub(crate) fn lookup(&self, name: &str) -> Option<&Option<Value>> {
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.values.get(name))
+    pub(crate) fn lookup(&self, name: &str) -> Option<Option<Value>> {
+        let scope = self.find_scope(name)?;
+        scope.borrow().values.get(name).cloned()
     }
 
-    // run one statement. Shared by the runner (top level), element bodies, and
-    // control-flow bodies, so each statement's rule is written once.
+    // run one statement. Shared by the runner (top level), element bodies,
+    // control-flow bodies, and function bodies, so each statement's rule is
+    // written once.
     // print_values: print a bare expression's value (--eval, REPL) or discard it (plain ./run)
     //
     // Flow::Stop is how render() ends interpretation once it has written its
-    // file: bodies propagate it and the runner stops iterating.
-    pub fn execute(&mut self, stmt: &TopLevel, print_values: bool) -> Result<Flow, RuntimeError> {
+    // file; Flow::Return carries a return value out to the call. Bodies pass
+    // both outward unchanged.
+    pub fn execute(
+        &mut self,
+        stmt: &TopLevel<'static>,
+        print_values: bool,
+    ) -> Result<Flow, RuntimeError> {
         match stmt {
             // always evaluated (so errors still surface); the value is printed only if asked
             TopLevel::Expr(expr) => {
                 let value = self.evaluate(expr)?;
 
-                // If false needs to have a print otherwise no need na
-                if print_values {
+                // print(5) shows 5, not 5 followed by null
+                if print_values && !is_silent_call(expr, &value) {
                     println!("{}", stringify(&value));
                 }
             }
             // a top-level element: its HTML is printed once the whole element is built
             TopLevel::Element(element) => println!("{}", generate(element, self)?),
-            // print writes the value to the terminal
-            // If it catches this it just prints tha value to the terminal and no replacing it as html
-            // Makes it the appropriate value to be shown
-            TopLevel::Print(expr) => println!("{}", stringify(&self.evaluate(expr)?)),
             // render builds one document, writes it beside the source file, and
             // ends interpretation by returning Flow::Stop.
             TopLevel::Render {
@@ -119,7 +212,29 @@ impl Environment {
                 name,
                 initializer,
                 line,
-            } => self.declare(name, initializer.as_ref(), *line)?,
+            } => {
+                let value = match initializer {
+                    Some(expr) => Some(self.evaluate(expr)?),
+                    None => None,
+                };
+                self.define(name, value, *line)?;
+            }
+            // function name(...) { ... } binds the name like `let`. The function
+            // captures the current scope, which is also where its name goes, so
+            // the body can call itself: the name is looked up at call time.
+            TopLevel::Function(def) => {
+                let name = def.name.as_deref().unwrap_or_default();
+                let value = self.make_function(def);
+                self.define(name, Some(value), def.line)?;
+            }
+            // return leaves the function; the parser only allows it inside one
+            TopLevel::Return { value, .. } => {
+                let value = match value {
+                    Some(expr) => self.evaluate(expr)?,
+                    None => Value::Nil,
+                };
+                return Ok(Flow::Return(value));
+            }
             // an assignment prints nothing, like a declaration
             TopLevel::Assign { name, value, line } => self.assign(name, value, *line)?,
             // only the chosen branch runs; with no else, a falsey condition does nothing
@@ -139,8 +254,10 @@ impl Environment {
             // execute_block makes a fresh scope on every iteration
             TopLevel::While { condition, body } => {
                 while is_truthy(&self.evaluate(condition)?) {
-                    if let Flow::Stop = self.execute_block(body, print_values)? {
-                        return Ok(Flow::Stop);
+                    match self.execute_block(body, print_values)? {
+                        Flow::Continue => {}
+                        // render or return: leave the loop and pass it outward
+                        flow => return Ok(flow),
                     }
                 }
             }
@@ -151,36 +268,104 @@ impl Environment {
     // run a control-flow body in its own scope (restored even if a statement fails)
     fn execute_block(
         &mut self,
-        stmts: &[TopLevel],
+        stmts: &[TopLevel<'static>],
         print_values: bool,
     ) -> Result<Flow, RuntimeError> {
         self.in_new_scope(|env| {
             for stmt in stmts {
-                if let Flow::Stop = env.execute(stmt, print_values)? {
-                    return Ok(Flow::Stop);
+                match env.execute(stmt, print_values)? {
+                    Flow::Continue => {}
+                    flow => return Ok(flow),
                 }
             }
             Ok(Flow::Continue)
         })
     }
 
-    // checks whether the name already exists in the current scope only. It doesn’t check the outer scopes
-    // Evaluates first and then if fails return early
-    pub fn declare(
+    // A function value for `def`, closing over the current scope. Shared by
+    // declarations and function expressions.
+    pub(crate) fn make_function(&self, def: &Rc<FunctionDef<'static>>) -> Value {
+        Value::Function(Rc::new(Function {
+            def: Rc::clone(def),
+            closure: Rc::clone(&self.current),
+        }))
+    }
+
+    // The one call path for user functions and natives (#89): callable check,
+    // arity check, depth check, then run. `args` were already evaluated, left
+    // to right, in the caller's scope. `line` is the call's '('.
+    pub(crate) fn call(
+        &mut self,
+        callee: Value,
+        args: Vec<Value>,
+        line: usize,
+    ) -> Result<Value, RuntimeError> {
+        let arity = match &callee {
+            Value::Function(function) => function.def.params.len(),
+            Value::Native(native) => native.arity(),
+            _ => return Err(RuntimeError::new(line, "Can only call functions.")),
+        };
+        if args.len() != arity {
+            return Err(RuntimeError::new(
+                line,
+                format!("Expected {} arguments but got {}.", arity, args.len()),
+            ));
+        }
+        if self.depth >= MAX_CALL_DEPTH {
+            return Err(RuntimeError::new(line, "Stack overflow."));
+        }
+
+        // counted down again on success and on error, so the REPL can keep
+        // making calls after a failed one
+        self.depth += 1;
+        let result = match callee {
+            Value::Function(function) => self.call_function(&function, args),
+            Value::Native(native) => native.call(args, line),
+            _ => unreachable!("checked above"),
+        };
+        self.depth -= 1;
+        result
+    }
+
+    // Run a user function. Its scope's parent is the function's closure, not
+    // the caller's scope: this one line is the difference between lexical and
+    // dynamic scope. Each call gets a fresh scope, so locals never carry over.
+    fn call_function(
+        &mut self,
+        function: &Function,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let scope = Scope::child_of(&function.closure);
+        {
+            let mut bindings = scope.borrow_mut();
+            for (param, arg) in function.def.params.iter().zip(args) {
+                bindings.values.insert(param.clone(), Some(arg));
+            }
+        }
+        self.in_scope(scope, |env| {
+            for stmt in &function.def.body {
+                match env.execute(stmt, false)? {
+                    Flow::Continue => {}
+                    Flow::Return(value) => return Ok(value),
+                    // render() is top-level only, so a body never stops the program
+                    Flow::Stop => break,
+                }
+            }
+            // a body that ends without return gives null
+            Ok(Value::Nil)
+        })
+    }
+
+    // Bind `name` in the current scope only. It doesn't check the outer scopes,
+    // so an inner `let x` may shadow an outer x. The value is evaluated by the
+    // caller first, so a failed initializer creates nothing.
+    fn define(
         &mut self,
         name: &str,
-        initializer: Option<&Expr>,
+        value: Option<Value>,
         line: usize,
     ) -> Result<(), RuntimeError> {
-        let value = match initializer {
-            Some(expr) => Some(self.evaluate(expr)?),
-            None => None,
-        };
-        // only the innermost scope counts: an inner `let x` may shadow an outer x
-        let scope = self
-            .scopes
-            .last_mut()
-            .expect("environment always has a global scope");
+        let mut scope = self.current.borrow_mut();
         if scope.values.contains_key(name) {
             return Err(RuntimeError::new(
                 line,
@@ -191,28 +376,35 @@ impl Environment {
         Ok(())
     }
 
-    // computes the new value, then searches for an existing binding to update.
-    // starts in the current scope and moves outward if necessary
     // name = value: evaluate first (an error leaves every scope untouched), then
     // update the nearest scope, innermost outward, that already has the name.
     // Never creates a binding; the new value may be a different type.
-    pub fn assign(&mut self, name: &str, value: &Expr, line: usize) -> Result<(), RuntimeError> {
+    pub fn assign(
+        &mut self,
+        name: &str,
+        value: &Expr<'static>,
+        line: usize,
+    ) -> Result<(), RuntimeError> {
         if let Some(result) = self.try_append_in_place(name, value) {
             return result;
         }
-        let value = self.evaluate(value)?; // Evaluates right hand side first
-        // update the nearest scope that already has the name, innermost first
-        for scope in self.scopes.iter_mut().rev() {
-            if let Some(slot) = scope.values.get_mut(name) {
-                *slot = Some(value);
-                return Ok(());
+        // Evaluates right hand side first. No scope is borrowed while it runs,
+        // because the right side may call a function that assigns too.
+        let value = self.evaluate(value)?;
+        match self.find_scope(name) {
+            Some(scope) => {
+                scope
+                    .borrow_mut()
+                    .values
+                    .insert(name.to_string(), Some(value));
+                Ok(())
             }
+            // searched every scope: assignment must not create the name
+            None => Err(RuntimeError::new(
+                line,
+                format!("Undefined variable '{}'.", name),
+            )),
         }
-        // searched every scope: assignment must not create the name
-        Err(RuntimeError::new(
-            line,
-            format!("Undefined variable '{}'.", name),
-        ))
     }
 
     // Fast path for `x = x + expr` when x holds a string: append to x's own
@@ -220,14 +412,15 @@ impl Environment {
     // one. Copying makes a loop of appends quadratic; appending in place is
     // linear, because String grows its capacity by doubling.
     //
-    // Returns None when the statement is not that shape or x is not a string,
-    // so the normal path runs and reports its usual errors. When it does run,
-    // results and errors match the normal path: x is read first, the right side
-    // is evaluated once, and a non-string right side is the same `+` error.
+    // Returns None when the statement is not that shape, x is not a string, or
+    // the right side could run a function, so the normal path runs and reports
+    // its usual errors. When it does run, results and errors match the normal
+    // path: x is read first, the right side is evaluated once, and a non-string
+    // right side is the same `+` error.
     fn try_append_in_place(
         &mut self,
         name: &str,
-        value: &Expr,
+        value: &Expr<'static>,
     ) -> Option<Result<(), RuntimeError>> {
         let Expr::Binary {
             left,
@@ -239,8 +432,12 @@ impl Environment {
         };
         if operator.token_type != TokenType::Plus
             || !matches!(left.as_ref(), Expr::Variable { name: left_name, .. } if left_name == name)
-            || !matches!(self.lookup(name), Some(Some(Value::Str(_))))
+            || may_run_code(right)
         {
+            return None;
+        }
+        let scope = self.find_scope(name)?;
+        if !matches!(scope.borrow().values.get(name), Some(Some(Value::Str(_)))) {
             return None;
         }
 
@@ -255,18 +452,58 @@ impl Environment {
             )));
         };
 
-        // Evaluating a right side that produced a string cannot have changed x:
-        // only element literals run statements inside an expression, and an
-        // element plus anything is an error. So x still holds the string
-        // checked above.
-        if let Some(Some(Value::Str(text))) = self
-            .scopes
-            .iter_mut()
-            .rev()
-            .find_map(|scope| scope.values.get_mut(name))
-        {
+        // The right side runs no function (checked above), so it cannot have
+        // changed x: x still holds the string checked above.
+        if let Some(Some(Value::Str(text))) = scope.borrow_mut().values.get_mut(name) {
             text.push_str(&right);
         }
         Some(Ok(()))
+    }
+}
+
+// Called when a block or call has just ended and `scope` is no longer current.
+//
+// A function declared in a scope captures that scope and is stored in it, so
+// the two point at each other and Rc alone never frees them. Rc counts
+// references but can't see that they form a closed loop.
+//
+// This checks for that loop: every reference to the scope, apart from our own
+// handle, comes from a function stored in the scope that nothing else holds.
+// Then no running code, child scope, or outside value can reach the scope, so
+// clearing its bindings is safe: that drops those functions, which drops their
+// references, and the scope is freed. If anything else still holds the scope
+// or one of those functions (makeCounter returning inc), nothing changes.
+//
+// Only this direct loop is broken. A longer one, such as a function made in an
+// inner block and assigned to an outer variable, is still kept until exit.
+fn release_if_unreachable(scope: &ScopeRef) {
+    let self_references = scope
+        .borrow()
+        .values
+        .values()
+        .filter(|value| match value {
+            Some(Value::Function(function)) => {
+                Rc::strong_count(function) == 1 && Rc::ptr_eq(&function.closure, scope)
+            }
+            _ => false,
+        })
+        .count();
+    if self_references > 0 && Rc::strong_count(scope) == 1 + self_references {
+        // take the map out before dropping it, so no borrow is held while the
+        // functions (and their references to this scope) are dropped
+        let values = std::mem::take(&mut scope.borrow_mut().values);
+        drop(values);
+    }
+}
+
+// Whether evaluating `expr` could run user code that assigns variables: a call
+// can, and an element literal runs its body's statements.
+fn may_run_code(expr: &Expr<'_>) -> bool {
+    match expr {
+        Expr::Call { .. } | Expr::Element { .. } => true,
+        Expr::Unary { right, .. } => may_run_code(right),
+        Expr::Binary { left, right, .. } => may_run_code(left) || may_run_code(right),
+        Expr::Grouping { expression } => may_run_code(expression),
+        Expr::Literal { .. } | Expr::Variable { .. } | Expr::Function { .. } => false,
     }
 }

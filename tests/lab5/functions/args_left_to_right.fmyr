@@ -1,0 +1,10 @@
+# Arguments are evaluated left to right, in the caller's scope.
+function show(label) {
+  print(label)
+  return label
+}
+function pair(a, b) { return a + b }
+print(pair(show("a"), show("b")))
+# expect: a
+# expect: b
+# expect: ab

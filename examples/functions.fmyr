@@ -1,0 +1,50 @@
+# A page built by functions: each card comes from one call, a closure numbers
+# the cards, and a recursive function builds the countdown row.
+
+# makeCounter returns a function that remembers its own count (a closure)
+function makeCounter() {
+  let count = 0
+  return function() {
+    count = count + 1
+    return count
+  }
+}
+let nextNumber = makeCounter()
+
+# one card: the number comes from the closure, so every card gets the next one
+function card(title, body, shade) {
+  let number = nextNumber()
+  return div(color = shade) {
+    text() { to_string(number) + ". " + title }
+    par() { body }
+  }
+}
+
+# "3 2 1 go": recursion with a base case
+function countdown(n) {
+  if (n == 0) { return "go" }
+  return to_string(n) + " " + countdown(n - 1)
+}
+
+# while loop + function call: a string of n stars
+function stars(n) {
+  let out = ""
+  let i = 0
+  while (i < n) {
+    out = out + "*"
+    i = i + 1
+  }
+  return out
+}
+
+let page = div() {
+  text() { "Framyr functions" }
+  card("Declarations", "function name(params) { body } binds a name.", "steelblue")
+  card("Expressions", "function(params) { body } is a value you can store.", "seagreen")
+  card("Closures", "Each card's number comes from one counter.", "darkorange")
+  par() { countdown(3) }
+  par() { stars(length("framyr")) }
+}
+
+print("cards made: " + to_string(nextNumber() - 1))
+render(page, title = "Functions showcase", lang = "en")

@@ -15,6 +15,9 @@ pub fn run_source(
     first_line: usize,
     print_values: bool,
 ) -> Result<(), CliError> {
+    // The tokens borrow from `source`, but the AST the parser builds does not
+    // (see Parser's grammar rules), so a function body may outlive this input.
+
     //Scanning whole source -> check if there are errors
     let (tokens, errors) = Tokenizer::starting_at(source, first_line).scan();
 

@@ -1,0 +1,12 @@
+# return inside if inside while leaves the whole function at once.
+function firstOver(limit) {
+  let i = 0
+  while (true) {
+    i = i + 1
+    if (i * i > limit) {
+      return i
+    }
+  }
+  print("never")
+}
+print(firstOver(20))    # expect: 5

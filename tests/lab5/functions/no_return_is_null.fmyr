@@ -1,0 +1,4 @@
+function nothing() { let x = 1 }
+function bare() { return }
+print(nothing())    # expect: null
+print(bare())       # expect: null

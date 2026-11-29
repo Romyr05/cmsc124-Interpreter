@@ -1,0 +1,2 @@
+print(to_string(3) + "px")    # expect: 3px
+print(to_string(true))        # expect: true

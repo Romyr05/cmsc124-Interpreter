@@ -1,0 +1,2 @@
+print(length("hello"))   # expect: 5
+print(length(""))        # expect: 0

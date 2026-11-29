@@ -1,2 +1,2 @@
 } # expect error: Expected expression
-print 2 # expect error: Expected '(' after 'print'
+print 2 # expect error: Expected newline after expression

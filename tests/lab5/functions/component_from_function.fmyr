@@ -1,0 +1,9 @@
+# A function can build and return a component.
+function card(title) {
+  return div() { text() { title } }
+}
+div() {
+  card("One")
+  card("Two")
+}
+# expect: <!DOCTYPE html><html lang="html"><head></head><body><div><div><h1>One</h1></div><div><h1>Two</h1></div></div></body></html>

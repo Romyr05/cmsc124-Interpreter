@@ -1,3 +1,5 @@
+use crate::environment::Function;
+use crate::natives::Native;
 use crate::parser::TopLevel;
 use crate::token_types::{Token, TokenType};
 
@@ -18,6 +20,11 @@ pub enum Value {
     // A script component's raw JavaScript body. It renders as <script>...</script>
     // when used as a child, and can later be used directly as an event handler.
     Script(String),
+    // A user function: its definition plus the scope it was created in (its
+    // closure). Shared through Rc, so passing a function around copies a pointer.
+    Function(Rc<Function>),
+    // A built-in function written in Rust, such as print.
+    Native(Native),
 }
 
 impl Value {
@@ -233,6 +240,17 @@ pub struct RenderOption<'a> {
     pub value: Expr<'a>,
 }
 
+// What the parser knows about a function: its name (None for a function
+// expression), parameter names, and body. Kept behind Rc in the AST so that
+// creating a function value at run time copies a pointer, not the body.
+#[derive(Debug)]
+pub struct FunctionDef<'a> {
+    pub name: Option<String>,
+    pub params: Vec<String>,
+    pub body: Vec<TopLevel<'a>>,
+    pub line: usize,
+}
+
 #[derive(Debug, Clone)]
 pub enum Expr<'a> {
     Literal {
@@ -259,6 +277,16 @@ pub enum Expr<'a> {
     Element {
         element: Box<Element<'a>>,
     },
+    // function(a, b) { ... } used as a value
+    Function {
+        def: Rc<FunctionDef<'a>>,
+    },
+    // callee(arguments); line is the '(' so errors point at the call
+    Call {
+        callee: Box<Expr<'a>>,
+        arguments: Vec<Expr<'a>>,
+        line: usize,
+    },
 }
 
 impl<'a> Expr<'a> {
@@ -272,18 +300,22 @@ impl<'a> Expr<'a> {
             Expr::Grouping { expression } => expression.line(),
             Expr::Variable { line, .. } => Some(*line),
             Expr::Element { element } => Some(element.line),
+            Expr::Function { def } => Some(def.line),
+            Expr::Call { line, .. } => Some(*line),
         }
     }
 }
 
-// Whether the expression could ever produce markup. Only element literals and
-// variables can: a literal, a unary, or a binary expression is always a plain
-// value. render() uses this to reject impossible roots while parsing and keeps
+// Whether the expression could ever produce markup. Only element literals,
+// variables, and calls (a function can return a component) can: a literal, a
+// unary, a binary, or a function expression is always a plain value. render() uses this to reject impossible roots while parsing and keeps
 // the runtime check for variables, whose value is unknown until they run.
 pub fn can_be_component(expr: &Expr<'_>) -> bool {
     match expr {
-        Expr::Element { .. } | Expr::Variable { .. } => true,
+        Expr::Element { .. } | Expr::Variable { .. } | Expr::Call { .. } => true,
         Expr::Grouping { expression } => can_be_component(expression),
-        Expr::Literal { .. } | Expr::Unary { .. } | Expr::Binary { .. } => false,
+        Expr::Literal { .. } | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Function { .. } => {
+            false
+        }
     }
 }

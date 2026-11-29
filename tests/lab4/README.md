@@ -20,8 +20,10 @@ For a manual recovery demonstration:
 ./run tests/lab4/recovery/nested_body_errors.fmyr
 ```
 
-Expect four diagnostics, in source order: missing variable name, missing `(`
-after `print`, missing expression, and missing `(` after the final `print`.
+Expect four diagnostics, in source order: missing variable name, missing
+variable name in the nested `div`, missing expression, and a missing newline
+after the final `print 3` (`print` is a native function, so `print 3` is a
+name followed by a stray value).
 There must be no program output, no extra unclosed-body error, and exit code 65.
 The harness checks the annotated diagnostic substrings; inspect diagnostic count
 and order during this demonstration.

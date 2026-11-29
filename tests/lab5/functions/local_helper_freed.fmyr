@@ -1,0 +1,19 @@
+# A helper declared in a loop body or a call is freed when that block ends,
+# unless something still holds it: freeing must not change any result.
+let i = 0
+let total = 0
+while (i < 3) {
+  function twice(x) { return x * 2 }
+  total = total + twice(i)
+  i = i + 1
+}
+print(total)    # expect: 6
+
+function makeAdder(n) {
+  function unused() { return 0 }
+  function add(x) { return x + n }
+  return add
+}
+let add5 = makeAdder(5)
+print(add5(1))  # expect: 6
+print(add5(2))  # expect: 7

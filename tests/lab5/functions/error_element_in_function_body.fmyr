@@ -1,0 +1,3 @@
+function f() {
+  div() { }    # expect error: Elements are not allowed inside a function body
+}

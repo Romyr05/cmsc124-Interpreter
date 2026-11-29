@@ -1,0 +1,5 @@
+# A parameter shadows an outer name; the outer binding is untouched.
+let n = 100
+function double(n) { return n * 2 }
+print(double(4))    # expect: 8
+print(n)            # expect: 100

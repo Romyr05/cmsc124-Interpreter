@@ -1,0 +1,6 @@
+print(1 + 2)       # expect: 3
+print("text")      # expect: text
+print(print)       # expect: <native fn print>
+print(print(5))
+# expect: 5
+# expect: null

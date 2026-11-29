@@ -190,7 +190,8 @@ statement   -> element
              | ifStmt
              | whileStmt
              | letDecl
-             | printStmt
+             | funDecl
+             | returnStmt
              | renderStmt
              | assignment
              | exprStmt
@@ -199,10 +200,14 @@ ifStmt      -> "if" "(" expression ")" block
                ( "else" ( ifStmt | block ) )?
 whileStmt   -> "while" "(" expression ")" block
 block       -> "{" ( blockStmt | NEWLINE )* "}"
-blockStmt   -> ifStmt | whileStmt | letDecl | printStmt | assignment | exprStmt
+blockStmt   -> ifStmt | whileStmt | letDecl | funDecl | returnStmt
+             | assignment | exprStmt
 
 letDecl     -> "let" IDENTIFIER ( "=" expression )?
-printStmt   -> "print" "(" expression ")"
+funDecl     -> "function" IDENTIFIER function
+function    -> "(" params? ")" block
+params      -> IDENTIFIER ( "," IDENTIFIER )*
+returnStmt  -> "return" expression?
 renderStmt  -> "render" "(" expression ( "," renderOption )* ")"
 renderOption -> ("title" | "lang") "=" expression
 assignment  -> IDENTIFIER "=" expression
@@ -217,7 +222,7 @@ attribute   -> ATTRIBUTE "=" expression
 ATTRIBUTE   -> "id" | "class" | "align" | "padding" | "margin"
              | "height" | "width" | "color" | "border" | "on_click" | "src"
 body        -> ( child | NEWLINE )*
-child       -> element | ifStmt | whileStmt | letDecl | printStmt
+child       -> element | ifStmt | whileStmt | letDecl | funDecl
              | assignment | exprStmt
 
 expression  -> logic_or
@@ -228,9 +233,12 @@ comparison  -> term ( ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) term )*
 term        -> factor ( ( "+" | "-" ) factor )*
 factor      -> unary ( ( "*" | "/" ) unary )*
 unary       -> "-" unary | exponent
-exponent    -> primary ( "^" unary )?
+exponent    -> call ( "^" unary )?
+call        -> primary ( "(" arguments? ")" )*
+arguments   -> expression ( "," expression )*
 primary     -> NUMBER | FLOAT | STRING | "true" | "false" | "null"
-             | IDENTIFIER | element | "(" expression ")"
+             | IDENTIFIER | element | "function" function
+             | "(" expression ")"
 ```
 
 Precedence, lowest to highest: `or`, `and`, `not`, comparisons, `+ -`, `* /`, unary `-`, `^`. All binary operators are left-associative except `^`, which is right-associative (`2^3^2` is `2^(3^2)`). Unary `-` binds looser than `^`, so `-2^2` is `-(2^2)`.
@@ -244,7 +252,10 @@ Newline rules:
 
 Statement notes:
 - `assignment` is chosen when a line starts with `IDENTIFIER "="`. `=` is not an expression operator, so assignment cannot appear inside an expression or be chained.
-- `print` requires its parentheses; `print x` and `print()` are parse errors.
+- `print` is a native function, so `print(x)` is an ordinary call expression. `print x` is a parse error (a name followed by a stray value); `print()` is a runtime arity error.
+- `function NAME (` starts a declaration; `function (` starts a function expression. A function body holds statements only, like an `if` or `while` block.
+- `return` is a parse error outside a function body (`Can't return from top-level code.`) and inside an element body, even one written inside a function (`Can't return from inside an element body.`).
+- A call is a postfix operator, so `f(1)`, `make()()` and `(g)(1)` all parse. A newline between the callee and `(` ends the statement instead.
 
 ## Parse output format
 
@@ -255,8 +266,11 @@ For `(2 + 3)`, `--parse` prints:
 ```
 
 Operators use prefix notation, parentheses become `(group <expr>)`, and numbers
-include a fractional part (`2.0`). Statements include `(let name <expr>)`,
-`(= name <expr>)`, and `(print <expr>)`; uninitialized declarations print `(let name)`.
+include a fractional part (`2.0`). Statements include `(let name <expr>)` and
+`(= name <expr>)`; uninitialized declarations print `(let name)`. A call prints
+`(call <callee> <args>...)`, so `print(x)` is `(call print x)`. A declaration
+prints `(fun name (a b) (body ...))`, a function expression `(fun (a b) (body ...))`,
+and `return` prints `(return <expr>)` or `(return)`.
 `render` prints `(render <element> (title <expr>) (lang <expr>))`, including only
 the options present in the source.
 
@@ -275,6 +289,8 @@ enum Value {
     Nil,
     Component(Rc<Markup>), // shared: head CSS, body HTML, end-of-body JS
     Script(String),    // raw JavaScript body
+    Function(Rc<Function>), // user function: definition + closure scope
+    Native(Native),    // built-in function such as print
 }
 ```
 
@@ -313,6 +329,7 @@ JavaScript, whether their parts are shared or written inline.
 - Components: the stored CSS, HTML, and JavaScript parts joined in that order,
   without an added document wrapper.
 - Script components: `<script>` followed by the raw JavaScript and `</script>`.
+- Functions: `<fn name>`, or `<fn>` for a function expression; natives print as `<native fn print>`.
 
 ### Components as values
 
@@ -373,9 +390,9 @@ pass it to `render`.
 
 ### print
 
-- Syntax: `print(expression)` on its own line. Parentheses are required: `print x`, `print()`, and a missing `)` are parse errors (exit 65).
+- Syntax: `print(expression)`, a call to the native function `print` (see Native functions). It takes exactly one argument and returns `null`. `print x` is a parse error (exit 65); `print()` is a runtime error (exit 70): `Expected 1 arguments but got 0.`
 - Output: the value is written to the terminal (stdout) using the rules above. It never becomes part of the generated HTML; page content comes from elements such as `text()`.
-- Allowed at top level and inside element bodies.
+- Allowed anywhere an expression is. A call that returns `null` adds nothing to an element body and is not echoed by the REPL or `--eval`, so `print(5)` shows `5` once, not `5` and then `null`. Other `null` values (a literal `null`, a variable holding `null`) still show as `null`.
 - Ordering: inside an element, `print` runs immediately while the element is being built, but the element's HTML is printed only when the top-level element finishes. So the `print` line appears before that element's HTML:
 
   ```
@@ -386,7 +403,7 @@ pass it to `render`.
   }
   ```
   prints `7`, then the `<div>` HTML.
-- `--parse` shows it as `(print <expr>)`.
+- `--parse` shows it as `(call print <expr>)`.
 
 ### render
 
@@ -615,7 +632,8 @@ session or erase earlier global bindings.
 
 - Declaration: `let name = expression`, or `let name` with no value yet. `let` creates the binding in the current scope. The initializer runs before inserting the new binding; a failed initializer inserts nothing. An inner `let x = x` reads the enclosing `x` before shadowing it.
 - Scopes: the file (or REPL session) is the global scope. Every element body `{ ... }` is a new scope nested inside the one around it, to any depth. Bindings declared in a body disappear when the body ends.
-- Lookup is lexical (static scope): environment links follow enclosing source bodies, rather than active callers. Search starts in the innermost scope and the first matching binding wins. Function calls and closures are not implemented yet; blocks alone cannot demonstrate lexical versus dynamic function scope.
+- Lookup is lexical (static scope): each scope links to the scope around it in the source, not to the active caller. A function call's scope links to the scope where the function was created (its closure), so a function body sees the bindings around its definition, never its caller's locals. Search starts in the innermost scope and the first matching binding wins. `tests/lab5/functions/lexical_vs_dynamic.fmyr` shows the difference.
+- Closures capture variables, not copies: a function sees later assignments to the bindings it captured, and an assignment inside a function updates the captured binding.
 - Errors in a body: each body restores its enclosing environment while the error propagates, so the REPL returns to its global scope. Earlier assignments to surviving outer bindings remain in effect.
 - Visibility: a binding becomes visible after its `let` executes, for the remaining statements of that scope and nested bodies. There is no hoisting. Element attributes run before entering the element body and therefore cannot use declarations from that body.
 - Component bindings: `let card = div() { ... }` evaluates the element immediately. Its body is its own scope; local declarations disappear when the body ends, while the generated HTML is stored in the binding. Reusing the binding does not re-run the body, so it captures the values that existed when it was bound.
@@ -638,16 +656,26 @@ storage exists. These are separate from the time a name acquires a value or type
 | `let` executes successfully | A named storage slot is inserted into the current environment after evaluating the initializer. With an initializer, its value and runtime type are established now. A component initializer is rendered now; the binding stores the finished HTML fragment. |
 | `let name` executes | Storage exists, but no value or type is assigned yet. This differs from explicitly storing `null`. |
 | Assignment executes | The nearest existing slot gets the new value and its runtime type; storage is reused and the type may change. |
-| Element or control-flow body starts | A new scope is pushed onto the environment stack; declarations create slots as they execute. Each loop iteration has a fresh scope. |
-| Body ends, normally or with an error | Its environment is removed from lookup and its local binding storage is released. Outer bindings survive. |
+| Element or control-flow body starts | A new scope is created, linked to the current one, and becomes current; declarations create slots as they execute. Each loop iteration has a fresh scope. |
+| Function call starts | A new scope is created, linked to the function's closure scope, and holds the parameters. Each call has a fresh scope. |
+| Body or call ends, normally or with an error | The previous scope becomes current again. The body's storage is released unless a function created inside it still refers to it; then it lives as long as that function does. Outer bindings survive. |
 | File/REPL ends | The global environment and its bindings are released. |
 
-Global bindings have run/session duration once declared. Body-local storage is
-stack-dynamic in the interpreted language: it lasts for that body activation.
-The Rust implementation keeps a stack of `Scope` maps, with the global scope at
-the bottom. This does not promise implicit heap-dynamic guest bindings. There are
-no guest allocation or deallocation operations, escaping closures, or retained
-local bindings yet.
+Global bindings have run/session duration once declared. Body-local storage
+usually lasts for that body activation, but a closure can keep it longer: in
+`makeCounter`, `count` outlives the call that declared it because the returned
+function still refers to its scope (`tests/lab5/functions/counter_outlives_call.fmyr`).
+The Rust implementation is a parent chain: each `Scope` is an
+`Rc<RefCell<Scope>>` holding its bindings and a pointer to its parent, and it is
+freed when nothing (running code, a child scope, or a function) points to it.
+A stack could not do this, because a stack frees scopes strictly in reverse
+order. A function stored in the scope it captured forms a reference cycle,
+which `Rc` alone never frees. So when a block or call ends, the interpreter
+checks whether the only references left to its scope come from its own
+functions that nothing else holds; if so, it clears the scope and both are
+freed. A helper declared in a loop or a called function is therefore freed
+with it. Longer cycles, such as a function made in an inner block and
+assigned to an outer variable, are still kept until the process exits.
 
 The scope tests provide concrete traces:
 
@@ -678,12 +706,28 @@ The scope tests provide concrete traces:
 - `while (condition) { ... }`: checks the condition, runs the body if truthy, and checks again. A falsey first check runs the body zero times. Assignment in the body updates the outer binding, which is how a loop ends. Each iteration gets a fresh body scope, so a `let` inside the body is new every time (no redeclaration error) and is gone after the loop. There is no `for` loop yet.
 - Logical operators return booleans, using the short-circuit rules above.
 - Dangling else binds to: the nearest `if`. With required braces the question only arises through `else if`, which always belongs to the `if` just before it.
-- Functions, closures, return values, and arity checks are not implemented yet.
+- Declaration: `function name(a, b) { ... }` creates a function and binds `name` in the current scope, like `let`. Declaring the same name twice in one scope is a runtime error: `Variable 'name' already declared.` Duplicate parameter names are a parse error.
+- Expression: `function(a, b) { ... }` is a value, usable anywhere an expression is, e.g. `let f = function(x) { return x * 2 }`.
+- Recursion and mutual recursion need no special case: a body looks names up when it runs, so it finds its own name (or one declared later in the same scope).
+- Call: `f(args)`. The callee, then the arguments left to right, are evaluated in the caller's scope. Calling a value that isn't a function is a runtime error: `Can only call functions.` The argument count must equal the parameter count, for user functions and natives alike: `Expected 2 arguments but got 1.`
+- Each call gets a fresh scope holding the parameters, linked to the function's closure (see Scope and bindings). Locals never carry over between calls.
+- `return expression` ends the call with that value, from any depth of `if`/`while` inside the body. A bare `return`, or a body that ends without one, gives `null`.
+- Bare expressions inside a function body are evaluated but not echoed, even under `--eval`.
+- Call depth: more than 1000 nested calls is a runtime error: `Stack overflow.` (exit 70). The REPL keeps working afterwards. The interpreter runs on a thread with a 256 MB stack, so this limit is reached before the Rust stack runs out, also in debug builds.
+- Function values: `==` is true only for the same function value, so two counters from one factory are not equal. Used as page text, a function shows as `<fn name>`.
 
 ## Native functions
 
-There are no callable native functions yet. `print(expression)` is a statement
-recognized by the parser.
+Natives are functions written in Rust and bound before user code runs, one scope
+outside the global scope, so a program may reuse their names at top level
+(`let length = 3`). They use the same call path and arity check as user functions.
+
+| Name | Arity | Returns | Notes |
+|---|---|---|---|
+| `print(x)` | 1 | `null` | Writes `x` to the terminal using the value printing rules |
+| `to_string(x)` | 1 | string | The text `print` would show |
+| `length(s)` | 1 | number | Characters in a string; a non-string is a runtime error: `length() expects a string.` |
+| `type_of(x)` | 1 | string | `number`, `string`, `bool`, `null`, `component`, `script`, or `function` |
 
 ## Errors and diagnostics
 
@@ -829,6 +873,16 @@ This writes `examples/components.html`:
 <!DOCTYPE html><html lang="html"><head><title>Component values</title></head><body><div><h1>Components as values</h1><p>The card is bound once and passed to render.</p></div></body></html>
 ```
 
+Run [examples/functions.fmyr](examples/functions.fmyr) to see a page built by
+functions: each card comes from one call, a closure numbers the cards, and a
+recursive function builds a countdown:
+
+```bash
+./run examples/functions.fmyr
+```
+
+It prints `cards made: 3`, then writes `examples/functions.html`.
+
 ## Design rationale
 
 Element bodies provide the DSL's nested binding forms. `let` creates a local
@@ -889,3 +943,4 @@ would each need a larger evaluation model, so they remain future work.
 | Lab 5 | `render(element, title = ..., lang = ...)` customizes the document wrapper and ends interpretation; `script() {}` embeds raw JavaScript; `style() {}` embeds CSS into `<head>`; `src` inlines linked `.js`/`.css` files; all scripts move to the end of `<body>`. |
 | Components | Element literals are expressions; `let`/assignment can bind any component; component values are inserted raw as children; `render` accepts an element or component variable; script components retain raw JavaScript. |
 | Events | `on_click = <string or script component>` emits an inline `onclick` handler on `button`, `div`, `text`, and `par`. |
+| Functions | `function` declarations and expressions, calls with arity checks, `return`, lexical scope with closures that capture variables, a 1000-call depth limit, and natives `print`, `to_string`, `length`, `type_of` (`print` is now a native call, not a statement). |

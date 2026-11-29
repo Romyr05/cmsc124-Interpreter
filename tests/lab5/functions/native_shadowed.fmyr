@@ -1,0 +1,3 @@
+# Natives live one scope out, so a program may reuse their names at top level.
+let length = 3
+print(length)    # expect: 3

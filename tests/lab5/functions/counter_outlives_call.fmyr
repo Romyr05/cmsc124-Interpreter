@@ -1,0 +1,12 @@
+# count lives on after makeCounter returns, because inc still points to its scope.
+function makeCounter() {
+  let count = 0
+  function inc() {
+    count = count + 1
+    return count
+  }
+  return inc
+}
+let c = makeCounter()
+print(c())    # expect: 1
+print(c())    # expect: 2

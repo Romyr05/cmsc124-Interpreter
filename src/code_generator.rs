@@ -1,7 +1,7 @@
 use crate::ast::{Attribute, Element, Markup, Value, script_tag, style_tag};
 use crate::environment::Environment;
 use crate::errors::RuntimeError;
-use crate::evaluator::stringify;
+use crate::evaluator::{is_silent_call, stringify};
 use crate::keyword_list::{attribute_name, element_name, event_html_name, is_event_attribute};
 use crate::parser::TopLevel;
 use crate::token_types::TokenType;
@@ -25,7 +25,7 @@ impl Default for DocumentOptions {
 }
 
 fn append_children(
-    element: &Element<'_>,
+    element: &Element<'static>,
     out: &mut Markup,
     escape_text: bool,
     env: &mut Environment,
@@ -38,6 +38,10 @@ fn append_children(
             match child {
                 TopLevel::Expr(expr) => {
                     let value = env.evaluate(expr)?;
+                    // print(x) and other calls that give null add no text
+                    if is_silent_call(expr, &value) {
+                        continue;
+                    }
                     // Component values are generated markup, not user text:
                     // insert them raw, by pointer, so a bound button/div keeps
                     // its tags, its styles/scripts still reach head and end,
@@ -74,7 +78,7 @@ fn append_children(
 // <script>/<style>, with a newline between consecutive chunks so separate DSL
 // strings do not silently merge into one line.
 fn append_raw_children(
-    element: &Element<'_>,
+    element: &Element<'static>,
     body: &mut String,
     env: &mut Environment,
 ) -> Result<(), RuntimeError> {
@@ -85,6 +89,9 @@ fn append_raw_children(
             match child {
                 TopLevel::Expr(expr) => {
                     let value = env.evaluate(expr)?;
+                    if is_silent_call(expr, &value) {
+                        continue;
+                    }
                     // A script/style body is source code, not an HTML parent:
                     // inserting a component here would emit tags into JS/CSS.
                     if value.is_markup() {
@@ -118,7 +125,7 @@ fn append_raw_children(
 
 // The JavaScript or CSS text of a script/style element: the linked file when
 // it has src, otherwise its body.
-fn raw_source(element: &Element<'_>, env: &mut Environment) -> Result<String, RuntimeError> {
+fn raw_source(element: &Element<'static>, env: &mut Environment) -> Result<String, RuntimeError> {
     match element
         .attributes
         .iter()
@@ -145,8 +152,8 @@ fn raw_source(element: &Element<'_>, env: &mut Environment) -> Result<String, Ru
 // running .fmyr file (the folder render() writes into); the REPL has no source
 // file, so there it is relative to the current folder.
 fn read_linked(
-    element: &Element<'_>,
-    src: &Attribute<'_>,
+    element: &Element<'static>,
+    src: &Attribute<'static>,
     env: &mut Environment,
 ) -> Result<String, RuntimeError> {
     let Value::Str(path) = env.evaluate(&src.value)? else {
@@ -177,7 +184,7 @@ fn read_linked(
 }
 
 fn append_element(
-    element: &Element<'_>,
+    element: &Element<'static>,
     out: &mut Markup,
     env: &mut Environment,
 ) -> Result<(), RuntimeError> {
@@ -286,7 +293,7 @@ fn escape_attribute(text: &str) -> String {
 // Component values use this so they can be inserted into another element or
 // render().
 pub fn generate_fragment(
-    element: &Element<'_>,
+    element: &Element<'static>,
     env: &mut Environment,
 ) -> Result<Markup, RuntimeError> {
     let mut out = Markup::default();
@@ -298,7 +305,7 @@ pub fn generate_fragment(
 // linked file when it has src). Script components keep this raw JavaScript so
 // it can later become an event handler.
 pub fn generate_script_body(
-    element: &Element<'_>,
+    element: &Element<'static>,
     env: &mut Environment,
 ) -> Result<String, RuntimeError> {
     raw_source(element, env)
@@ -332,14 +339,14 @@ pub fn wrap_document(markup: &Markup, options: &DocumentOptions) -> String {
 // Generate the HTML document for an element AST with the default boilerplate.
 // Top-level elements use this path; render() evaluates its root component and
 // reuses wrap_document instead.
-pub fn generate(element: &Element<'_>, env: &mut Environment) -> Result<String, RuntimeError> {
+pub fn generate(element: &Element<'static>, env: &mut Environment) -> Result<String, RuntimeError> {
     generate_document(element, env, &DocumentOptions::default())
 }
 
 // Generate a full document with caller-selected lang/title values.
 // env is mutable: element bodies are scopes and may declare their own bindings.
 pub fn generate_document(
-    element: &Element<'_>,
+    element: &Element<'static>,
     env: &mut Environment,
     options: &DocumentOptions,
 ) -> Result<String, RuntimeError> {
