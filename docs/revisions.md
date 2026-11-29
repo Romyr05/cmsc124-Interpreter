@@ -43,3 +43,6 @@
 11. String append fast path is skipped when the right side has a call.
 12. Updated six Lab 4 tests for `print` being a native.
 13. Added 33 function tests, `examples/functions.fmyr`, and README updates.
+
+### Error kinds
+1. Runtime errors are an enum (`RuntimeErrorKind`) instead of free text. Each message is written once; every message is unchanged. Parse errors are not changed. (#107)
