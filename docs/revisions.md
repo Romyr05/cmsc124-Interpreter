@@ -51,7 +51,7 @@
     ```
     ((((...1001 times...1))))   # Error: Too deeply nested (the limit is 1000 levels)
     ```
-4. String escapes `\"` `\\` `\n` `\t` are decoded; any other escape is a syntax error with a line number. `--tokenize` still shows the raw text. (#59)
+4. String escapes `\"` `\\` `\n` `\t` are decoded; any other escape is a syntax error (exit 65). `--tokenize` still shows the raw text. (#59)
     ```
     print("say \"hi\"")   # say "hi"   (before: the \" ended the string)
     ```
