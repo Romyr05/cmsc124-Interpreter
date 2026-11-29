@@ -224,7 +224,7 @@ attribute   -> ATTRIBUTE "=" expression
 ATTRIBUTE   -> "id" | "class" | "align" | "padding" | "margin"
              | "height" | "width" | "color" | "border" | "on_click" | "src"
 body        -> ( child | NEWLINE )*
-child       -> element | ifStmt | whileStmt | letDecl | funDecl
+child       -> element | ifStmt | whileStmt | letDecl | constDecl | funDecl
              | assignment | exprStmt
 
 expression  -> logic_or

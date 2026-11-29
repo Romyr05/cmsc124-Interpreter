@@ -46,4 +46,5 @@
 
 ### Constants
 1. `const name = value` makes a binding that can't be reassigned: `Cannot assign to constant 'x'.` (exit 70). The value is required. An inner `let` may still shadow it. (#32)
+2. README grammar: `constDecl` is listed in `statement`, `blockStmt`, and element-body `child`.
 
