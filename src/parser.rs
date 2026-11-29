@@ -512,7 +512,14 @@ impl<'a> Parser<'a> {
                     message: elements_error.to_string(),
                 });
             }
-            Ok(TopLevel::Element(self.element()?))
+            // Usually a nested element, written as `div() { ... }`. It is an
+            // expression instead when it continues as one, e.g.
+            // `div() { "a" } == "x"`: the expression parser starts element
+            // literals the same way, so a bare element keeps its own node.
+            match self.expression()? {
+                Expr::Element { element } => Ok(TopLevel::Element(*element)),
+                expr => Ok(TopLevel::Expr(expr)),
+            }
         } else if self.consume_on_type(&[TokenType::If]) {
             self.if_statement()
         } else if self.consume_on_type(&[TokenType::While]) {
