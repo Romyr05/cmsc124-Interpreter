@@ -4,6 +4,7 @@ use crate::errors::RuntimeError;
 use crate::evaluator::{is_truthy, stringify};
 use crate::parser::TopLevel;
 use crate::render;
+use crate::token_types::TokenType;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -196,6 +197,9 @@ impl Environment {
     // update the nearest scope, innermost outward, that already has the name.
     // Never creates a binding; the new value may be a different type.
     pub fn assign(&mut self, name: &str, value: &Expr, line: usize) -> Result<(), RuntimeError> {
+        if let Some(result) = self.try_append_in_place(name, value) {
+            return result;
+        }
         let value = self.evaluate(value)?; // Evaluates right hand side first
         // update the nearest scope that already has the name, innermost first
         for scope in self.scopes.iter_mut().rev() {
@@ -209,5 +213,60 @@ impl Environment {
             line,
             format!("Undefined variable '{}'.", name),
         ))
+    }
+
+    // Fast path for `x = x + expr` when x holds a string: append to x's own
+    // String instead of copying x, building a new string, and replacing the old
+    // one. Copying makes a loop of appends quadratic; appending in place is
+    // linear, because String grows its capacity by doubling.
+    //
+    // Returns None when the statement is not that shape or x is not a string,
+    // so the normal path runs and reports its usual errors. When it does run,
+    // results and errors match the normal path: x is read first, the right side
+    // is evaluated once, and a non-string right side is the same `+` error.
+    fn try_append_in_place(
+        &mut self,
+        name: &str,
+        value: &Expr,
+    ) -> Option<Result<(), RuntimeError>> {
+        let Expr::Binary {
+            left,
+            operator,
+            right,
+        } = value
+        else {
+            return None;
+        };
+        if operator.token_type != TokenType::Plus
+            || !matches!(left.as_ref(), Expr::Variable { name: left_name, .. } if left_name == name)
+            || !matches!(self.lookup(name), Some(Some(Value::Str(_))))
+        {
+            return None;
+        }
+
+        let right = match self.evaluate(right) {
+            Ok(value) => value,
+            Err(error) => return Some(Err(error)),
+        };
+        let Value::Str(right) = right else {
+            return Some(Err(RuntimeError::new(
+                operator.line,
+                "Operands must be two numbers or two strings.",
+            )));
+        };
+
+        // Evaluating a right side that produced a string cannot have changed x:
+        // only element literals run statements inside an expression, and an
+        // element plus anything is an error. So x still holds the string
+        // checked above.
+        if let Some(Some(Value::Str(text))) = self
+            .scopes
+            .iter_mut()
+            .rev()
+            .find_map(|scope| scope.values.get_mut(name))
+        {
+            text.push_str(&right);
+        }
+        Some(Ok(()))
     }
 }

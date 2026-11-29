@@ -1,0 +1,4 @@
+# numbers take the normal path
+let n = 1
+n = n + 2
+print(n)   # expect: 3

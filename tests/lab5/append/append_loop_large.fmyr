@@ -1,0 +1,8 @@
+# 200,000 appends: linear in place; copying on every append would exceed the 15 s test limit
+let js = ""
+let i = 0
+while (i < 200000) {
+  js = js + "console.log(1);"
+  i = i + 1
+}
+print(js == js + "")   # expect: true
