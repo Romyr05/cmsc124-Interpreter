@@ -1,0 +1,2 @@
+# an unknown name inside ${ } is the normal undefined-variable error
+print("a ${missing} b")    # expect runtime error: [line 2] Runtime error: Undefined variable 'missing'.

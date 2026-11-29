@@ -145,9 +145,35 @@ expression operator.
 | Kind | Syntax | Produces |
 |---|---|---|
 | number | e.g. `42`, `3.14` | Numeric value (int or float, `Token::Number`) |
-| string | double-quoted, e.g. `"hello"`; literal newlines allowed; escapes `\"` `\\` `\n` `\t` are decoded, any other escape is a syntax error (exit 65). Inside a `script`/`style` body, strings stay raw (see script) | String value |
+| string | double-quoted, e.g. `"hello"`; literal newlines allowed; escapes `\"` `\` `
+` `	` `\$` are decoded, any other escape is a syntax error (exit 65); `${name}` inserts a variable (see below). Inside a `script`/`style` body, strings stay raw and have no `${ }` (see script) | String value |
 | boolean | `true`, `false` | Boolean value (`Token::Boolean`) |
 | null | `null` | Absence-of-value / null reference (`Token::Null`) |
+
+#### String interpolation
+
+`${name}` inside a string inserts the value of the variable `name`, as the same
+text `print` would show:
+
+```text
+let score = 3
+print("Score: ${score}")    # Score: 3
+```
+
+- Only a variable name is allowed inside `${ }` (spaces around it are fine).
+  `${1 + 2}` is a syntax error: `Expected a variable name inside '${ }'`. A `${`
+  with no `}` is `Expected '}' to close '${' in string`.
+- An unknown name is the usual runtime error, `Undefined variable 'x'.`
+- The result is always a string, even for `"${x}"` alone.
+- Only `${` starts an interpolation: a lone `$` and plain `{ }` stay text, so CSS
+  such as `"p { color: red; }"` is unchanged. `\${x}` writes the text `${x}`.
+- Strings written inside a `script`/`style` body are raw JavaScript/CSS, so `${ }`
+  there is left as is (JavaScript template literals use it). Bind the text outside
+  first to interpolate: `let js = "go(${n})"` then `script() { js }`.
+- The parser stores the string as its parts (`--parse` shows
+  `(interpolate Score:  score)`); it does not call `to_string`, so shadowing
+  `to_string` does not affect it, and `x = x + "${y}"` keeps the fast in-place
+  append.
 
 
 ### Identifiers

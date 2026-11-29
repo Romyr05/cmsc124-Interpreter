@@ -5,7 +5,7 @@ use crate::errors::ParseError;
 use crate::keyword_list::{
     attribute_name, element_name, is_attribute_keyword, is_element_keyword, is_event_attribute,
 };
-use crate::scanner::{decode_escapes, decode_quotes_only};
+use crate::scanner::{StringPiece, decode_quotes_only, split_string};
 use crate::token_types::{Token, TokenType};
 use std::rc::Rc;
 
@@ -473,21 +473,38 @@ impl<'a> Parser<'a> {
                 Ok(Expr::Literal { value: Value::Nil })
             }
 
+            // the lexeme is the raw text between the quotes. Escapes (\n, \" ...)
+            // are decoded and ${name} parts found in one pass. A string with no
+            // ${ } stays a plain literal.
             TokenType::String => {
-                // the lexeme is the raw text between the quotes; decode \n, \" ...
-                // except inside a script or style body, where it stays JS/CSS
                 let token = *self.advance();
-                let s = if self.raw_strings {
-                    decode_quotes_only(token.lexeme)
-                } else {
-                    decode_escapes(token.lexeme).map_err(|ch| ParseError {
-                        token,
-                        // escape_debug shows a line break as \n
-                        message: format!("Invalid escape sequence: \\{}", ch.escape_debug()),
-                    })?
-                };
-                Ok(Expr::Literal {
-                    value: Value::Str(s),
+                // inside a script or style body the string is JavaScript or
+                // CSS: kept raw, and ${ } is not an interpolation there
+                if self.raw_strings {
+                    return Ok(Expr::Literal {
+                        value: Value::Str(decode_quotes_only(token.lexeme)),
+                    });
+                }
+                let pieces =
+                    split_string(token.lexeme).map_err(|message| ParseError { token, message })?;
+                let mut parts: Vec<Expr<'static>> = pieces
+                    .into_iter()
+                    .map(|piece| match piece {
+                        StringPiece::Text(text) => Expr::Literal {
+                            value: Value::Str(text),
+                        },
+                        StringPiece::Name(name) => Expr::Variable {
+                            name: name.to_string(),
+                            line: token.line,
+                        },
+                    })
+                    .collect();
+                if let [Expr::Literal { .. }] = parts.as_slice() {
+                    return Ok(parts.remove(0));
+                }
+                Ok(Expr::Interpolated {
+                    parts,
+                    line: token.line,
                 })
             }
 

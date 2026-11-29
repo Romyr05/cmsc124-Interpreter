@@ -17,6 +17,14 @@ impl Environment {
             Expr::Literal { value } => Ok(value.clone()),
             // grouping: parentheses carry no runtime meaning, evaluate the inside
             Expr::Grouping { expression } => self.evaluate(expression),
+            // each part to text the way print shows it, joined in order
+            Expr::Interpolated { parts, .. } => {
+                let mut text = String::new();
+                for part in parts {
+                    text.push_str(&stringify(&self.evaluate(part)?));
+                }
+                Ok(Value::Str(text))
+            }
             Expr::Unary { operator, right } => self.eval_unary(operator, right),
             Expr::Binary {
                 left,

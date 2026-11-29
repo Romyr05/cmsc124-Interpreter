@@ -306,42 +306,94 @@ impl<'a> Tokenizer<'a> {
 }
 
 // The escapes a string literal may contain, and the character each one stands
-// for. decode_escapes uses it to build the value and to reject anything else.
+// for. split_string uses it to build the value and to reject anything else,
+// so the list of escapes is written once. \$ is there so \${x} can be
+// written as text instead of starting an interpolation.
 pub fn escaped_char(c: char) -> Option<char> {
     match c {
         '"' => Some('"'),
         '\\' => Some('\\'),
         'n' => Some('\n'),
         't' => Some('\t'),
+        '$' => Some('$'),
         _ => None,
     }
 }
 
-// A string literal's raw text (between the quotes) to its value: \n becomes a
-// newline, and so on. Err is the character after a backslash that is not a
-// supported escape.
-pub fn decode_escapes(raw: &str) -> Result<String, char> {
-    let mut value = String::with_capacity(raw.len());
-    let mut chars = raw.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            value.push(c);
-            continue;
+// One piece of a string literal: plain text (escapes already decoded), or the
+// variable name written inside ${ }.
+#[derive(Debug, PartialEq)]
+pub enum StringPiece<'s> {
+    Text(String),
+    Name(&'s str),
+}
+
+// A string literal's raw text (between the quotes) to its pieces. Escapes and
+// ${ } are handled in one pass, left to right, so \${x} is the text "${x}"
+// and not an interpolation. Err is the parse error message: an unknown
+// escape, or a ${ } that is not a closed variable name.
+pub fn split_string(raw: &str) -> Result<Vec<StringPiece<'_>>, String> {
+    let mut pieces = Vec::new();
+    let mut text = String::new();
+    let mut rest = raw;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        match c {
+            '\\' => {
+                // the scanner never ends a string right after a backslash
+                let Some(next) = rest.chars().next() else {
+                    text.push(c);
+                    break;
+                };
+                rest = &rest[next.len_utf8()..];
+                match escaped_char(next) {
+                    Some(decoded) => text.push(decoded),
+                    // escape_debug shows a line break as \n
+                    None => {
+                        return Err(format!(
+                            "Invalid escape sequence: \\{}",
+                            next.escape_debug()
+                        ));
+                    }
+                }
+            }
+            '$' if rest.starts_with('{') => {
+                let Some(close) = rest.find('}') else {
+                    return Err("Expected '}' to close '${' in string".to_string());
+                };
+                let name = rest[1..close].trim();
+                if !is_identifier(name) {
+                    return Err("Expected a variable name inside '${ }'".to_string());
+                }
+                if !text.is_empty() {
+                    pieces.push(StringPiece::Text(std::mem::take(&mut text)));
+                }
+                pieces.push(StringPiece::Name(name));
+                rest = &rest[close + 1..];
+            }
+            _ => text.push(c),
         }
-        // the scanner never ends a string right after a backslash
-        let Some(next) = chars.next() else {
-            value.push(c);
-            break;
-        };
-        value.push(escaped_char(next).ok_or(next)?);
     }
-    Ok(value)
+    // an empty string, or text after the last ${ }
+    if !text.is_empty() || pieces.is_empty() {
+        pieces.push(StringPiece::Text(text));
+    }
+    Ok(pieces)
+}
+
+// the same rule the scanner uses for identifiers: a letter or _, then letters,
+// digits, or _
+fn is_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 // A string written inside a script or style body is JavaScript or CSS, so its
 // backslashes reach the browser unchanged: "a\nb" stays a, \, n, b, and JS
 // decodes it. Only \" becomes ", since a Framyr string can't hold a " any other
-// way. Nothing is rejected: JS and CSS have escapes Framyr doesn't know (\d).
+// way. Nothing is rejected (JS and CSS have escapes Framyr doesn't know, like
+// \d), and ${ } is not an interpolation there: JS template literals use it.
 pub fn decode_quotes_only(raw: &str) -> String {
     let mut value = String::with_capacity(raw.len());
     let mut chars = raw.chars();

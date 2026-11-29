@@ -511,6 +511,9 @@ fn may_run_code(expr: &Expr<'_>) -> bool {
         Expr::Unary { right, .. } => may_run_code(right),
         Expr::Binary { left, right, .. } => may_run_code(left) || may_run_code(right),
         Expr::Grouping { expression } => may_run_code(expression),
+        // its parts are literals and variables: turning them into text runs no
+        // user code, so x = x + "${y}" keeps the fast in-place append
+        Expr::Interpolated { parts, .. } => parts.iter().any(may_run_code),
         Expr::Literal { .. } | Expr::Variable { .. } | Expr::Function { .. } => false,
     }
 }

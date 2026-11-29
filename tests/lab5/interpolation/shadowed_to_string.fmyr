@@ -1,0 +1,4 @@
+# interpolation does not call to_string by name, so shadowing it changes nothing
+let to_string = 5
+let x = 1
+print("x is ${x}")    # expect: x is 1

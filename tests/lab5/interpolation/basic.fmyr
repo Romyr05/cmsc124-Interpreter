@@ -1,0 +1,3 @@
+# ${name} puts the variable's value into the string (#102)
+let score = 3
+print("Score: ${score}")    # expect: Score: 3
