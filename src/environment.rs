@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Value};
+use crate::ast::{Expr, FunctionDef, Value};
 use crate::code_generator::generate;
 use crate::errors::RuntimeError;
 use crate::evaluator::{is_truthy, stringify};
@@ -7,11 +7,12 @@ use crate::render;
 use crate::token_types::TokenType;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-// A scope shared by everyone who can still reach it: the code running in it
-// and its child scopes.
+// A scope shared by everyone who can still reach it: the code running in it,
+// its child scopes, and every function created inside it.
 type ScopeRef = Rc<RefCell<Scope>>;
 
 // One scope: the bindings declared in this block, plus the scope around it.
@@ -32,19 +33,48 @@ impl Scope {
     }
 }
 
-// Whether execution should keep going or stop. render() will return Stop after
-// writing its file; every other statement currently returns Continue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// A function value: its definition plus `closure`, the scope it was created
+// in. A call's scope uses `closure` as its parent, so the body sees the
+// bindings around its definition (lexical scope), not its caller's. Holding
+// the Rc also keeps that scope alive after its own block has ended.
+pub struct Function {
+    pub def: Rc<FunctionDef<'static>>,
+    closure: ScopeRef,
+}
+
+// Printed by hand: the derived version would print the closure, whose scope
+// usually holds this same function, and recurse forever.
+impl fmt::Debug for Function {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.def.name {
+            Some(name) => write!(f, "<fn {}>", name),
+            None => write!(f, "<fn>"),
+        }
+    }
+}
+
+// Two function values are equal only if they are the same function, not two
+// functions with the same code: two counters from one factory are different.
+impl PartialEq for Function {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+// Whether execution should keep going, stop the program (render), or leave
+// the current function with a value (return).
+#[derive(Debug, Clone, PartialEq)]
 pub enum Flow {
     Continue,
     Stop,
+    Return(Value),
 }
 
 // The interpreter's state. Scopes form a parent chain: each scope points to
 // the one around it, ending at the global scope. `current` is the scope code
-// is running in right now. A scope is freed when nothing points to it any
-// more. Unlike a stack, this lets a scope outlive its block, which closures
-// will need.
+// is running in right now. A scope is freed when nothing points to it any more
+// (no running code, no child scope, no function), which is what lets a closure
+// keep its defining scope after that block has ended.
 pub struct Environment {
     current: ScopeRef,
     // Source file being run. render() uses it to choose the sibling .html
@@ -119,13 +149,19 @@ impl Environment {
         scope.borrow().values.get(name).cloned()
     }
 
-    // run one statement. Shared by the runner (top level), element bodies, and
-    // control-flow bodies, so each statement's rule is written once.
+    // run one statement. Shared by the runner (top level), element bodies,
+    // control-flow bodies, and function bodies, so each statement's rule is
+    // written once.
     // print_values: print a bare expression's value (--eval, REPL) or discard it (plain ./run)
     //
     // Flow::Stop is how render() ends interpretation once it has written its
-    // file: bodies propagate it and the runner stops iterating.
-    pub fn execute(&mut self, stmt: &TopLevel, print_values: bool) -> Result<Flow, RuntimeError> {
+    // file; Flow::Return carries a return value out to the call. Bodies pass
+    // both outward unchanged.
+    pub fn execute(
+        &mut self,
+        stmt: &TopLevel<'static>,
+        print_values: bool,
+    ) -> Result<Flow, RuntimeError> {
         match stmt {
             // always evaluated (so errors still surface); the value is printed only if asked
             TopLevel::Expr(expr) => {
@@ -138,9 +174,7 @@ impl Environment {
             }
             // a top-level element: its HTML is printed once the whole element is built
             TopLevel::Element(element) => println!("{}", generate(element, self)?),
-            // print writes the value to the terminal
-            // If it catches this it just prints tha value to the terminal and no replacing it as html
-            // Makes it the appropriate value to be shown
+            // print writes the value to the terminal, never into the HTML
             TopLevel::Print(expr) => println!("{}", stringify(&self.evaluate(expr)?)),
             // render builds one document, writes it beside the source file, and
             // ends interpretation by returning Flow::Stop.
@@ -164,6 +198,22 @@ impl Environment {
                 };
                 self.define(name, value, *line)?;
             }
+            // function name(...) { ... } binds the name like `let`. The function
+            // captures the current scope, which is also where its name goes, so
+            // the body can call itself: the name is looked up at call time.
+            TopLevel::Function(def) => {
+                let name = def.name.as_deref().unwrap_or_default();
+                let value = self.make_function(def);
+                self.define(name, Some(value), def.line)?;
+            }
+            // return leaves the function; the parser only allows it inside one
+            TopLevel::Return { value, .. } => {
+                let value = match value {
+                    Some(expr) => self.evaluate(expr)?,
+                    None => Value::Nil,
+                };
+                return Ok(Flow::Return(value));
+            }
             // an assignment prints nothing, like a declaration
             TopLevel::Assign { name, value, line } => self.assign(name, value, *line)?,
             // only the chosen branch runs; with no else, a falsey condition does nothing
@@ -183,8 +233,10 @@ impl Environment {
             // execute_block makes a fresh scope on every iteration
             TopLevel::While { condition, body } => {
                 while is_truthy(&self.evaluate(condition)?) {
-                    if let Flow::Stop = self.execute_block(body, print_values)? {
-                        return Ok(Flow::Stop);
+                    match self.execute_block(body, print_values)? {
+                        Flow::Continue => {}
+                        // render or return: leave the loop and pass it outward
+                        flow => return Ok(flow),
                     }
                 }
             }
@@ -195,16 +247,79 @@ impl Environment {
     // run a control-flow body in its own scope (restored even if a statement fails)
     fn execute_block(
         &mut self,
-        stmts: &[TopLevel],
+        stmts: &[TopLevel<'static>],
         print_values: bool,
     ) -> Result<Flow, RuntimeError> {
         self.in_new_scope(|env| {
             for stmt in stmts {
-                if let Flow::Stop = env.execute(stmt, print_values)? {
-                    return Ok(Flow::Stop);
+                match env.execute(stmt, print_values)? {
+                    Flow::Continue => {}
+                    flow => return Ok(flow),
                 }
             }
             Ok(Flow::Continue)
+        })
+    }
+
+    // A function value for `def`, closing over the current scope. Shared by
+    // declarations and function expressions.
+    pub(crate) fn make_function(&self, def: &Rc<FunctionDef<'static>>) -> Value {
+        Value::Function(Rc::new(Function {
+            def: Rc::clone(def),
+            closure: Rc::clone(&self.current),
+        }))
+    }
+
+    // The one call path (#89): callable check, arity check, then run. `args` were already evaluated, left
+    // to right, in the caller's scope. `line` is the call's '('.
+    pub(crate) fn call(
+        &mut self,
+        callee: Value,
+        args: Vec<Value>,
+        line: usize,
+    ) -> Result<Value, RuntimeError> {
+        let arity = match &callee {
+            Value::Function(function) => function.def.params.len(),
+            _ => return Err(RuntimeError::new(line, "Can only call functions.")),
+        };
+        if args.len() != arity {
+            return Err(RuntimeError::new(
+                line,
+                format!("Expected {} arguments but got {}.", arity, args.len()),
+            ));
+        }
+        match callee {
+            Value::Function(function) => self.call_function(&function, args),
+            _ => unreachable!("checked above"),
+        }
+    }
+
+    // Run a user function. Its scope's parent is the function's closure, not
+    // the caller's scope: this one line is the difference between lexical and
+    // dynamic scope. Each call gets a fresh scope, so locals never carry over.
+    fn call_function(
+        &mut self,
+        function: &Function,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let scope = Scope::child_of(&function.closure);
+        {
+            let mut bindings = scope.borrow_mut();
+            for (param, arg) in function.def.params.iter().zip(args) {
+                bindings.values.insert(param.clone(), Some(arg));
+            }
+        }
+        self.in_scope(scope, |env| {
+            for stmt in &function.def.body {
+                match env.execute(stmt, false)? {
+                    Flow::Continue => {}
+                    Flow::Return(value) => return Ok(value),
+                    // render() is top-level only, so a body never stops the program
+                    Flow::Stop => break,
+                }
+            }
+            // a body that ends without return gives null
+            Ok(Value::Nil)
         })
     }
 
@@ -231,12 +346,17 @@ impl Environment {
     // name = value: evaluate first (an error leaves every scope untouched), then
     // update the nearest scope, innermost outward, that already has the name.
     // Never creates a binding; the new value may be a different type.
-    pub fn assign(&mut self, name: &str, value: &Expr, line: usize) -> Result<(), RuntimeError> {
+    pub fn assign(
+        &mut self,
+        name: &str,
+        value: &Expr<'static>,
+        line: usize,
+    ) -> Result<(), RuntimeError> {
         if let Some(result) = self.try_append_in_place(name, value) {
             return result;
         }
         // Evaluates right hand side first. No scope is borrowed while it runs,
-        // because evaluating an element literal can assign too.
+        // because the right side may call a function that assigns too.
         let value = self.evaluate(value)?;
         match self.find_scope(name) {
             Some(scope) => {
@@ -259,14 +379,15 @@ impl Environment {
     // one. Copying makes a loop of appends quadratic; appending in place is
     // linear, because String grows its capacity by doubling.
     //
-    // Returns None when the statement is not that shape or x is not a string,
-    // so the normal path runs and reports its usual errors. When it does run, results and errors match the normal
+    // Returns None when the statement is not that shape, x is not a string, or
+    // the right side could run a function, so the normal path runs and reports
+    // its usual errors. When it does run, results and errors match the normal
     // path: x is read first, the right side is evaluated once, and a non-string
     // right side is the same `+` error.
     fn try_append_in_place(
         &mut self,
         name: &str,
-        value: &Expr,
+        value: &Expr<'static>,
     ) -> Option<Result<(), RuntimeError>> {
         let Expr::Binary {
             left,
@@ -278,6 +399,7 @@ impl Environment {
         };
         if operator.token_type != TokenType::Plus
             || !matches!(left.as_ref(), Expr::Variable { name: left_name, .. } if left_name == name)
+            || may_run_code(right)
         {
             return None;
         }
@@ -297,13 +419,23 @@ impl Environment {
             )));
         };
 
-        // Evaluating a right side that produced a string cannot have changed x:
-        // only element literals run statements inside an expression, and an
-        // element plus anything is an error. So x still holds the string
-        // checked above.
+        // The right side runs no function (checked above), so it cannot have
+        // changed x: x still holds the string checked above.
         if let Some(Some(Value::Str(text))) = scope.borrow_mut().values.get_mut(name) {
             text.push_str(&right);
         }
         Some(Ok(()))
+    }
+}
+
+// Whether evaluating `expr` could run user code that assigns variables: a call
+// can, and an element literal runs its body's statements.
+fn may_run_code(expr: &Expr<'_>) -> bool {
+    match expr {
+        Expr::Call { .. } | Expr::Element { .. } => true,
+        Expr::Unary { right, .. } => may_run_code(right),
+        Expr::Binary { left, right, .. } => may_run_code(left) || may_run_code(right),
+        Expr::Grouping { expression } => may_run_code(expression),
+        Expr::Literal { .. } | Expr::Variable { .. } | Expr::Function { .. } => false,
     }
 }

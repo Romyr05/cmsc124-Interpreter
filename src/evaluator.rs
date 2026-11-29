@@ -11,7 +11,7 @@ impl Environment {
     // the one entry point: ask what node this is and do the matching thing.
     // &mut because an element expression runs a body: it can declare bindings,
     // assign, and push/pop scopes.
-    pub fn evaluate(&mut self, expr: &Expr) -> Result<Value, RuntimeError> {
+    pub fn evaluate(&mut self, expr: &Expr<'static>) -> Result<Value, RuntimeError> {
         match expr {
             // literal: value was built during parsing, just hand it back
             Expr::Literal { value } => Ok(value.clone()),
@@ -48,10 +48,30 @@ impl Environment {
                     Ok(Value::Component(std::rc::Rc::new(markup)))
                 }
             }
+            // a function expression closes over the scope it is evaluated in
+            Expr::Function { def } => Ok(self.make_function(def)),
+            // callee first, then arguments left to right, all in the caller's
+            // scope; call() does the checks and runs it
+            Expr::Call {
+                callee,
+                arguments,
+                line,
+            } => {
+                let callee = self.evaluate(callee)?;
+                let mut args = Vec::with_capacity(arguments.len());
+                for argument in arguments {
+                    args.push(self.evaluate(argument)?);
+                }
+                self.call(callee, args, *line)
+            }
         }
     }
 
-    fn eval_unary(&mut self, operator: &Token, right: &Expr) -> Result<Value, RuntimeError> {
+    fn eval_unary(
+        &mut self,
+        operator: &Token,
+        right: &Expr<'static>,
+    ) -> Result<Value, RuntimeError> {
         let right = self.evaluate(right)?; // operand first
         match operator.token_type {
             // arithmetic negation: operand must be a number
@@ -73,8 +93,8 @@ impl Environment {
     fn eval_logical(
         &mut self,
         operator: &Token,
-        left: &Expr,
-        right: &Expr,
+        left: &Expr<'static>,
+        right: &Expr<'static>,
     ) -> Result<Value, RuntimeError> {
         let left = is_truthy(&self.evaluate(left)?);
         match operator.token_type {
@@ -89,8 +109,8 @@ impl Environment {
     fn eval_binary(
         &mut self,
         operator: &Token,
-        left: &Expr,
-        right: &Expr,
+        left: &Expr<'static>,
+        right: &Expr<'static>,
     ) -> Result<Value, RuntimeError> {
         // checked before the operands are evaluated so and/or can skip the right side
         if matches!(
@@ -191,7 +211,8 @@ fn number_operands(
     }
 }
 
-// how a value prints: numbers trimmed, strings unquoted, nil as "null".
+// how a value prints: numbers trimmed, strings unquoted, nil as "null",
+// functions as <fn name>.
 // Markup values print as the HTML they represent.
 pub fn stringify(value: &Value) -> String {
     match value {
@@ -201,5 +222,6 @@ pub fn stringify(value: &Value) -> String {
         Value::Nil => "null".to_string(),
         Value::Component(markup) => markup.to_html(),
         Value::Script(js) => crate::ast::script_tag(js),
+        Value::Function(function) => format!("{:?}", function),
     }
 }

@@ -15,6 +15,13 @@ pub fn run_source(
     first_line: usize,
     print_values: bool,
 ) -> Result<(), CliError> {
+    // The AST borrows from the source text, and a function value keeps its
+    // body (part of the AST) for as long as the function exists, possibly the
+    // rest of the session. So the text must live that long too: leak it, which
+    // means it is never freed before the process exits. In the REPL that is
+    // one line of text per input line.
+    let source: &'static str = Box::leak(source.to_owned().into_boxed_str());
+
     //Scanning whole source -> check if there are errors
     let (tokens, errors) = Tokenizer::starting_at(source, first_line).scan();
 

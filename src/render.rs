@@ -29,7 +29,7 @@ fn write_document(html: &str, source: &Path, line: usize) -> Result<PathBuf, Run
 // Options are parsed at most once each, so plain assignment is unambiguous.
 // `line` is the render statement, used only if an option expression has no line.
 fn evaluate_options(
-    options: &[RenderOption<'_>],
+    options: &[RenderOption<'static>],
     env: &mut Environment,
     line: usize,
 ) -> Result<DocumentOptions, RuntimeError> {
@@ -59,8 +59,8 @@ fn evaluate_options(
 // anything. Options still run before the root expression, preserving the old
 // rule that title/lang cannot read bindings from the rendered element body.
 pub fn render_element(
-    component: &Expr<'_>,
-    options: &[RenderOption<'_>],
+    component: &Expr<'static>,
+    options: &[RenderOption<'static>],
     env: &mut Environment,
     line: usize,
 ) -> Result<(), RuntimeError> {

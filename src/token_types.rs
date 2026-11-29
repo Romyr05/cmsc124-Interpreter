@@ -32,6 +32,8 @@ pub enum TokenType {
     Identifier,
     Initialize,
     Print,
+    Function,
+    Return,
     Render,
     Script,
     Style,

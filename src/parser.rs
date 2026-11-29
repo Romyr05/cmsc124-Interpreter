@@ -1,17 +1,19 @@
 use crate::ast::{
-    Attribute, Element, Expr, RenderOption, RenderOptionKind, Value, can_be_component,
+    Attribute, Element, Expr, FunctionDef, RenderOption, RenderOptionKind, Value, can_be_component,
 };
 use crate::errors::ParseError;
 use crate::keyword_list::{
     attribute_name, element_name, is_attribute_keyword, is_element_keyword, is_event_attribute,
 };
 use crate::token_types::{Token, TokenType};
+use std::rc::Rc;
 
 // Body diagnostics: control-flow bodies and script bodies both reject nested
 // elements, but the message names the body that was actually used.
 const CONTROL_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside an if or while body";
 const SCRIPT_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a script body";
 const STYLE_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a style body";
+const FUNCTION_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a function body";
 
 // Recursive Descent Parser
 //
@@ -30,6 +32,10 @@ pub struct Parser<'a> {
     errors: Vec<ParseError<'a>>,
     // render() is a one-shot entry point; a second one is a syntax error
     seen_render: bool,
+    // where `return` is allowed: inside a function body (including its if and
+    // while bodies), but not in an element body, even one inside a function
+    in_function: bool,
+    in_element: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +52,12 @@ pub enum TopLevel<'a> {
     },
     // print(expression): writes the value to the terminal, never into HTML
     Print(Expr<'a>),
+    // function name(params) { body }: binds name in the current scope, like let
+    Function(Rc<FunctionDef<'a>>),
+    // return expression? : leaves the function; value None means return null
+    Return {
+        value: Option<Expr<'a>>,
+    },
     // render(component, options...): writes one complete HTML document to a
     // sibling .html file and ends interpretation. Only valid at top level.
     // The root is an expression so both element literals and component
@@ -82,6 +94,8 @@ impl<'a> Parser<'a> {
             current: 0,
             errors: Vec::new(),
             seen_render: false,
+            in_function: false,
+            in_element: false,
         }
     }
 
@@ -277,7 +291,7 @@ impl<'a> Parser<'a> {
 
     // ^ (right-associative: 2^3^2 = 2^(3^2))
     fn exponent(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
-        let node = self.primary()?;
+        let node = self.call()?;
 
         match self.peek().token_type {
             TokenType::Caret => {
@@ -292,6 +306,31 @@ impl<'a> Parser<'a> {
             }
             _ => Ok(node),
         }
+    }
+
+    // call -> primary ( "(" arguments? ")" )*
+    // A call is a postfix operator, so f(1), make()() and (g)(1) all parse.
+    fn call(&mut self) -> Result<Expr<'a>, ParseError<'a>> {
+        let mut node = self.primary()?;
+        while self.is_type(TokenType::LeftParen) {
+            let paren = *self.advance();
+            let mut arguments = Vec::new();
+            if !self.is_type(TokenType::RightParen) {
+                loop {
+                    arguments.push(self.expression()?);
+                    if !self.consume_on_type(&[TokenType::Comma]) {
+                        break;
+                    }
+                }
+            }
+            self.expect(TokenType::RightParen, "Expected ')' after arguments")?;
+            node = Expr::Call {
+                callee: Box::new(node),
+                arguments,
+                line: paren.line,
+            };
+        }
+        Ok(node)
     }
 
     // numbers
@@ -351,6 +390,13 @@ impl<'a> Parser<'a> {
                 Ok(Expr::Element {
                     element: Box::new(element),
                 })
+            }
+
+            // function(params) { body } used as a value
+            TokenType::Function => {
+                let keyword = *self.advance();
+                let def = self.function_rest(None, keyword.line)?;
+                Ok(Expr::Function { def })
             }
 
             TokenType::LeftParen => {
@@ -433,7 +479,11 @@ impl<'a> Parser<'a> {
         let children = if has_src && !self.is_type(TokenType::LeftBrace) {
             Vec::new()
         } else {
-            self.body(allow_elements, body_name, elements_error)?
+            // an element body builds HTML, so `return` inside it is an error
+            let outer = std::mem::replace(&mut self.in_element, true);
+            let children = self.body(allow_elements, body_name, elements_error);
+            self.in_element = outer;
+            children?
         };
 
         // With src the file supplies the content, so a body would compete with
@@ -527,7 +577,8 @@ impl<'a> Parser<'a> {
         Ok(TopLevel::While { condition, body })
     }
 
-    // one child of an element body: a nested element, a let, a print, or an expression
+    // one child of an element body: a nested element, a let, a function, a return,
+    // an assignment, or an expression
     // (also if/else bodies and script bodies, which pass allow_elements = false:
     // statements only)
     fn body_child(
@@ -564,6 +615,10 @@ impl<'a> Parser<'a> {
             self.let_declaration()
         } else if self.consume_on_type(&[TokenType::Print]) {
             self.print_statement()
+        } else if self.is_at_function_declaration() {
+            self.function_declaration()
+        } else if self.consume_on_type(&[TokenType::Return]) {
+            self.return_statement()
         } else if self.is_at_assignment() {
             self.assignment_statement() // for those identifier followed by =
         } else {
@@ -665,9 +720,12 @@ impl<'a> Parser<'a> {
             TopLevel::Element(self.element()?)
         } else if self.consume_on_type(&[TokenType::Initialize]) {
             self.let_declaration()?
-            // When printing is found
         } else if self.consume_on_type(&[TokenType::Print]) {
             self.print_statement()?
+        } else if self.is_at_function_declaration() {
+            self.function_declaration()?
+        } else if self.consume_on_type(&[TokenType::Return]) {
+            self.return_statement()?
         } else if self.consume_on_type(&[TokenType::Render]) {
             self.render_statement()?
         } else if self.consume_on_type(&[TokenType::If]) {
@@ -751,6 +809,91 @@ impl<'a> Parser<'a> {
         let expr = self.expression()?;
         self.expect(TokenType::RightParen, "Expected ')' after print value")?;
         Ok(TopLevel::Print(expr))
+    }
+
+    // `function` followed by a name is a declaration; `function (` is a
+    // function expression and is parsed as an expression statement instead
+    fn is_at_function_declaration(&self) -> bool {
+        self.peek().token_type == TokenType::Function
+            && self.peek_next().token_type == TokenType::Identifier
+    }
+
+    // function NAME ( params? ) block   (nothing consumed yet)
+    fn function_declaration(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+        self.advance(); // the 'function'
+        let name = *self.advance(); // is_at_function_declaration checked it is a name
+        let def = self.function_rest(Some(name.lexeme.to_string()), name.line)?;
+        Ok(TopLevel::Function(def))
+    }
+
+    // ( params? ) block: the part shared by declarations and expressions.
+    // params -> IDENTIFIER ( "," IDENTIFIER )*, no name twice.
+    // The body holds statements only, like an if or while body.
+    fn function_rest(
+        &mut self,
+        name: Option<String>,
+        line: usize,
+    ) -> Result<Rc<FunctionDef<'a>>, ParseError<'a>> {
+        self.expect(TokenType::LeftParen, "Expected '(' before parameters")?;
+        let mut params: Vec<String> = Vec::new();
+        if !self.is_type(TokenType::RightParen) {
+            loop {
+                let param = *self.expect(TokenType::Identifier, "Expected parameter name")?;
+                if params.iter().any(|existing| existing == param.lexeme) {
+                    return Err(ParseError {
+                        token: param,
+                        message: format!("Duplicate parameter '{}'.", param.lexeme),
+                    });
+                }
+                params.push(param.lexeme.to_string());
+                if !self.consume_on_type(&[TokenType::Comma]) {
+                    break;
+                }
+            }
+        }
+        self.expect(TokenType::RightParen, "Expected ')' after parameters")?;
+
+        // inside this body `return` is allowed again, even if the function
+        // itself is written inside an element body
+        let outer_function = std::mem::replace(&mut self.in_function, true);
+        let outer_element = std::mem::replace(&mut self.in_element, false);
+        let body = self.body(false, "function", FUNCTION_BODY_ELEMENTS_ERROR);
+        self.in_function = outer_function;
+        self.in_element = outer_element;
+
+        Ok(Rc::new(FunctionDef {
+            name,
+            params,
+            body: body?,
+            line,
+        }))
+    }
+
+    // return expression?   (the `return` was already consumed)
+    // With nothing before the end of the line or the '}', it returns null.
+    fn return_statement(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
+        let keyword = *self.previous();
+        if !self.in_function {
+            return Err(ParseError {
+                token: keyword,
+                message: "Can't return from top-level code.".to_string(),
+            });
+        }
+        if self.in_element {
+            return Err(ParseError {
+                token: keyword,
+                message: "Can't return from inside an element body.".to_string(),
+            });
+        }
+        let value = if self.is_at_end()
+            || self.is_type(TokenType::Newline)
+            || self.is_type(TokenType::RightBrace)
+        {
+            None
+        } else {
+            Some(self.expression()?)
+        };
+        Ok(TopLevel::Return { value })
     }
 
     // render ( expression ( "," renderOption )* )   (the `render` was already consumed)
