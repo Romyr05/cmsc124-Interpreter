@@ -62,3 +62,13 @@
     script() { "console.log('a\nb')" }   # the browser gets console.log('a\nb')
     ```
 6. Because of that, bad escapes are checked by the parser instead of the scanner; the error shows its line once #75 lands.
+
+### String interpolation
+1. `${name}` inside a string inserts a variable's value. Only a variable name is allowed inside. (#102)
+    ```
+    let score = 3
+    print("Score: ${score}")   # Score: 3
+    ```
+2. `${`, not `{`, starts it, so CSS like `"p { color: red; }"` is unchanged. `\${` writes a literal `${`.
+3. Stored as its own node (`Expr::Interpolated`), not rewritten to `+ to_string(...)`: shadowing `to_string` can't break it, and appending in a loop stays fast.
+4. Not inside `script()`/`style()` strings: there `${ }` stays for JavaScript template literals.
