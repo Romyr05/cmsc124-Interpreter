@@ -397,8 +397,11 @@ pass it to `render`.
   - `render(div() { text() { "Hello" } })`
   - `let card = div() { text() { "Hello" } }` then `render(card, title = "Card")`
   - A script component renders as `<script>...</script>` at the end of the body.
-  - `render()` is a parse error. A non-component value such as `render(5)` is a
-    runtime error (exit 70): `render() expects an element or a component value.`
+  - `render()` is a parse error. Expressions that can never be a component are
+    also parse errors (exit 65), for example `render(5)`, `render(1 + 2)`, or
+    `render(-x)`: `render() expects an element or a component value.` A variable
+    is only checked at runtime, so `let x = 5` then `render(x)` is a runtime
+    error (exit 70) with the same message.
 - Optional named parameters customize the document boilerplate:
   - `title`: evaluated in the enclosing scope, converted with the normal value-printing
     rules, HTML-escaped, and written as `<title>...</title>` inside `<head>`.
@@ -413,7 +416,10 @@ pass it to `render`.
   order.
   - Parameter expressions run before the component expression, so they cannot read
     bindings declared inside an inline element body. A component variable was
-    already evaluated when its binding ran, so its snapshot is unaffected.
+    already evaluated when its binding ran, so its snapshot is unaffected. A side
+    effect in the inline body, such as a `print`, happens after the parameters run.
+  - `title` and `lang` must be plain text. A component value is a runtime error
+    (exit 70): `title expects text, not a component.` (`lang` reports the same way.)
 - `render` is allowed only at top level. It is a parse error inside an element or control-flow body.
 - A source file may contain at most one render; a second one is a parse error (exit 65).
 - Output path: the source file with its extension replaced by `.html`. `examples/demo.fmyr` writes `examples/demo.html`; an existing file is overwritten.
@@ -435,6 +441,11 @@ pass it to `render`.
 - Placement: every script, wherever it is written, is moved to the end of
   `<body>`, after all HTML content, in source order. Scripts usually look up page
   elements, and those exist only after the browser has read them.
+- A literal `</script` (any letter case) in the generated JavaScript is written as
+  `<\/script`, because the HTML parser ends a script at the first `</script` even
+  inside a JavaScript string. JavaScript reads `<\/` the same as `</`, so you write
+  `</script>` normally and the document keeps its closing tag. Other `</`, such as
+  `x</re/`, are left alone. This applies to inline bodies and `src` files alike.
 - A top-level script prints a complete default document to stdout, like any other
   element. To attach JavaScript to a rendered page, nest the script inside the
   element passed to `render`.
@@ -466,6 +477,10 @@ pass it to `render`.
   as a direct expression is a runtime error.
 - Placement: every style is collected into `<head>`, wherever it is written, so
   the browser applies it before drawing the page.
+- A body containing `</style` (any letter case) is a runtime error (exit 70):
+  `Style body contains '</style>', which would end the style early.` Unlike a
+  script's `</script`, CSS has no escape that works everywhere, so it is
+  rejected. A linked file follows the same rule (see src).
 - A style is a component value like any element: `let theme = style() { "..." }`
   then using `theme` inside an element adds its CSS to `<head>`. Reusing the
   same component twice adds its CSS twice.
@@ -491,9 +506,10 @@ pass it to `render`.
   stays one self-contained file and does not need the linked file afterwards.
 - A file that cannot be read is a runtime error (exit 70):
   `Cannot read file 'assets/missing.css'.`
-- A file containing its own closing tag (`</script` or `</style`, any letter
-  case) is a runtime error (exit 70), because the inlined text would end the
-  block early: `File 'x.js' contains '</script>', which cannot be inlined.`
+- A linked script containing `</script` is escaped like an inline one (see
+  script). A linked style containing `</style` (any letter case) is a runtime
+  error (exit 70), because the inlined CSS would end the block early and CSS has
+  no matching escape: `File 'x.css' contains '</style>', which cannot be inlined.`
 - `src` is allowed only on `script` and `style`; elsewhere it is a parse error:
   `src is only allowed on script and style, not div.` A second `src` on the same
   element is a parse error: `Duplicate attribute 'src'.`

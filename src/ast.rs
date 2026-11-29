@@ -169,8 +169,22 @@ impl PartialEq for Markup {
     }
 }
 
+// The HTML parser ends a script at the first `</script` (any letter case), even
+// inside a JavaScript string. Writing `<\/script` instead keeps the block open,
+// and JavaScript reads `\/` as `/`. Only that sequence is changed: other `</`,
+// such as `x</re/`, are real code where a backslash would be a syntax error.
 pub fn script_tag(javascript: &str) -> String {
-    format!("<script>{}</script>", javascript)
+    // ASCII lowercasing keeps byte positions, so indices match `javascript`.
+    let lower = javascript.to_ascii_lowercase();
+    let mut escaped = String::with_capacity(javascript.len());
+    let mut copied = 0;
+    for (start, _) in lower.match_indices("</script") {
+        escaped.push_str(&javascript[copied..start]);
+        escaped.push_str("<\\/");
+        copied = start + 2;
+    }
+    escaped.push_str(&javascript[copied..]);
+    format!("<script>{}</script>", escaped)
 }
 
 pub fn style_tag(css: &str) -> String {
@@ -242,4 +256,31 @@ pub enum Expr<'a> {
     Element {
         element: Box<Element<'a>>,
     },
+}
+
+impl<'a> Expr<'a> {
+    // Source line the expression starts on, when it has one. Literals are built
+    // without a token, so callers choose their own fallback for those.
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            Expr::Literal { .. } => None,
+            Expr::Unary { operator, .. } => Some(operator.line),
+            Expr::Binary { operator, .. } => Some(operator.line),
+            Expr::Grouping { expression } => expression.line(),
+            Expr::Variable { line, .. } => Some(*line),
+            Expr::Element { element } => Some(element.line),
+        }
+    }
+}
+
+// Whether the expression could ever produce markup. Only element literals and
+// variables can: a literal, a unary, or a binary expression is always a plain
+// value. render() uses this to reject impossible roots while parsing and keeps
+// the runtime check for variables, whose value is unknown until they run.
+pub fn can_be_component(expr: &Expr<'_>) -> bool {
+    match expr {
+        Expr::Element { .. } | Expr::Variable { .. } => true,
+        Expr::Grouping { expression } => can_be_component(expression),
+        Expr::Literal { .. } | Expr::Unary { .. } | Expr::Binary { .. } => false,
+    }
 }

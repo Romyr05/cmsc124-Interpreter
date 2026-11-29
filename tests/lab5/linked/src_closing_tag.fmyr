@@ -1,1 +1,2 @@
-script(src = "assets/bad.js") { }   # expect runtime error: File 'assets/bad.js' contains '</script>', which cannot be inlined.
+# a linked script's </script is escaped like an inline one, not rejected
+script(src = "assets/bad.js") { }   # expect: <!DOCTYPE html><html lang="html"><head></head><body><script>document.write('<\/SCRIPT>')</script></body></html>

@@ -89,7 +89,7 @@ fn append_raw_children(
                     // inserting a component here would emit tags into JS/CSS.
                     if value.is_markup() {
                         return Err(RuntimeError::new(
-                            element.line,
+                            expr.line().unwrap_or(element.line),
                             format!("Components are not allowed inside a {} body.", name),
                         ));
                     }
@@ -101,9 +101,9 @@ fn append_raw_children(
                 }
                 // The parser rejects nested elements inside script/style bodies.
                 // This arm only protects the generator if that invariant breaks.
-                TopLevel::Element(_) => {
+                TopLevel::Element(element) => {
                     return Err(RuntimeError::new(
-                        0,
+                        element.line,
                         format!("Elements are not allowed inside a {} body.", name),
                     ));
                 }
@@ -128,6 +128,14 @@ fn raw_source(element: &Element<'_>, env: &mut Environment) -> Result<String, Ru
         None => {
             let mut text = String::new();
             append_raw_children(element, &mut text, env)?;
+            // Same rule as a linked file: an inline </style would end the block
+            // early and let the rest (even a <script>) into the page.
+            if element.kind == TokenType::Style && text.to_ascii_lowercase().contains("</style") {
+                return Err(RuntimeError::new(
+                    element.line,
+                    "Style body contains '</style>', which would end the style early.",
+                ));
+            }
             Ok(text)
         }
     }
@@ -152,10 +160,11 @@ fn read_linked(
     let text = std::fs::read_to_string(base.join(&path))
         .map_err(|_| RuntimeError::new(src.line, format!("Cannot read file '{}'.", path)))?;
 
-    // Inlined text that contains the closing tag would end the block early and
-    // spill the rest of the file into the page.
+    // Inlined CSS that contains </style would end the block early and spill the
+    // rest of the file into the page. Scripts need no check: script_tag escapes
+    // </script in all JavaScript, linked or inline.
     let closing = format!("</{}", element_name(element.kind));
-    if text.to_ascii_lowercase().contains(&closing) {
+    if element.kind == TokenType::Style && text.to_ascii_lowercase().contains(&closing) {
         return Err(RuntimeError::new(
             src.line,
             format!(

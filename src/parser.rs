@@ -1,4 +1,6 @@
-use crate::ast::{Attribute, Element, Expr, RenderOption, RenderOptionKind, Value};
+use crate::ast::{
+    Attribute, Element, Expr, RenderOption, RenderOptionKind, Value, can_be_component,
+};
 use crate::errors::ParseError;
 use crate::keyword_list::{
     attribute_name, element_name, is_attribute_keyword, is_element_keyword, is_event_attribute,
@@ -546,7 +548,14 @@ impl<'a> Parser<'a> {
                     message: elements_error.to_string(),
                 });
             }
-            Ok(TopLevel::Element(self.element()?))
+            // Usually a nested element, written as `div() { ... }`. It is an
+            // expression instead when it continues as one, e.g.
+            // `div() { "a" } == "x"`: the expression parser starts element
+            // literals the same way, so a bare element keeps its own node.
+            match self.expression()? {
+                Expr::Element { element } => Ok(TopLevel::Element(*element)),
+                expr => Ok(TopLevel::Expr(expr)),
+            }
         } else if self.consume_on_type(&[TokenType::If]) {
             self.if_statement()
         } else if self.consume_on_type(&[TokenType::While]) {
@@ -746,7 +755,8 @@ impl<'a> Parser<'a> {
 
     // render ( expression ( "," renderOption )* )   (the `render` was already consumed)
     // The root is required. It can be an element literal or a component variable;
-    // the value is checked at runtime to be a component.
+    // expressions that can never be markup (literals, a + b, -x) are rejected here,
+    // and variables are checked at runtime once their value is known.
     fn render_statement(&mut self) -> Result<TopLevel<'a>, ParseError<'a>> {
         let keyword = *self.previous();
         if self.seen_render {
@@ -764,7 +774,14 @@ impl<'a> Parser<'a> {
                 message: "render() expects an element argument".to_string(),
             });
         }
+        let start = *self.peek();
         let component = self.expression()?;
+        if !can_be_component(&component) {
+            return Err(ParseError {
+                token: start,
+                message: "render() expects an element or a component value.".to_string(),
+            });
+        }
         let options = self.render_options()?;
         self.expect(TokenType::RightParen, "Expected ')' after render element")?;
         Ok(TopLevel::Render {
