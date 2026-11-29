@@ -72,3 +72,4 @@
 2. `${`, not `{`, starts it, so CSS like `"p { color: red; }"` is unchanged. `\${` writes a literal `${`.
 3. Stored as its own node (`Expr::Interpolated`), not rewritten to `+ to_string(...)`: shadowing `to_string` can't break it, and appending in a loop stays fast.
 4. Not inside `script()`/`style()` strings: there `${ }` stays for JavaScript template literals.
+5. In a string that spans several lines, an error in `${name}` points at that name's own line, not the line where the string closes.

@@ -487,15 +487,17 @@ impl<'a> Parser<'a> {
                 }
                 let pieces =
                     split_string(token.lexeme).map_err(|message| ParseError { token, message })?;
+                // a string token carries the line it ends on; count back to its first line
+                let first_line = token.line - token.lexeme.matches('\n').count();
                 let mut parts: Vec<Expr<'static>> = pieces
                     .into_iter()
                     .map(|piece| match piece {
                         StringPiece::Text(text) => Expr::Literal {
                             value: Value::Str(text),
                         },
-                        StringPiece::Name(name) => Expr::Variable {
+                        StringPiece::Name { name, lines_before } => Expr::Variable {
                             name: name.to_string(),
-                            line: token.line,
+                            line: first_line + lines_before,
                         },
                     })
                     .collect();

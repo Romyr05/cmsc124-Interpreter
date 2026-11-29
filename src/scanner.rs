@@ -321,11 +321,13 @@ pub fn escaped_char(c: char) -> Option<char> {
 }
 
 // One piece of a string literal: plain text (escapes already decoded), or the
-// variable name written inside ${ }.
+// variable name written inside ${ }. A name also records how many line breaks
+// come before it in the string, so an error can point at its own line in a
+// string that spans several lines.
 #[derive(Debug, PartialEq)]
 pub enum StringPiece<'s> {
     Text(String),
-    Name(&'s str),
+    Name { name: &'s str, lines_before: usize },
 }
 
 // A string literal's raw text (between the quotes) to its pieces. Escapes and
@@ -368,7 +370,10 @@ pub fn split_string(raw: &str) -> Result<Vec<StringPiece<'_>>, String> {
                 if !text.is_empty() {
                     pieces.push(StringPiece::Text(std::mem::take(&mut text)));
                 }
-                pieces.push(StringPiece::Name(name));
+                pieces.push(StringPiece::Name {
+                    name,
+                    lines_before: raw[..raw.len() - rest.len()].matches('\n').count(),
+                });
                 rest = &rest[close + 1..];
             }
             _ => text.push(c),
