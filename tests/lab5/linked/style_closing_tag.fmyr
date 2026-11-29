@@ -1,0 +1,2 @@
+# CSS has no escape like JavaScript's, so a linked </style is still an error
+style(src = "assets/bad.css") { }   # expect runtime error: File 'assets/bad.css' contains '</style>', which cannot be inlined.
