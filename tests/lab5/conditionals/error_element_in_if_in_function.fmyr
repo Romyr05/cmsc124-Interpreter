@@ -1,0 +1,7 @@
+# a function body still holds statements only, also inside its if bodies
+function f() {
+  if (true) {
+    text() { "x" }   # expect error: Elements are not allowed inside a function body
+  }
+}
+# expect nothing

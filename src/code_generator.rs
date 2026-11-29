@@ -59,14 +59,20 @@ fn append_children(
                     }
                 }
                 TopLevel::Element(element) => append_element(element, out, env)?,
-                // every other child is a statement (print, let, assignment), run by the
-                // shared executor in this body's scope. print goes straight to the
-                // terminal, never into body (the HTML), so its line appears before the
-                // element's HTML is printed
-                // For the terminal side; makes it a
+                // every other child is a statement (print, let, assignment, if,
+                // while), run by the shared executor in this body's scope. print goes
+                // straight to the terminal, never into body (the HTML), so its line
+                // appears before the element's HTML is printed.
+                // Elements inside an if/while here are collected in a buffer of
+                // their own and added at this point, so they keep source order (#98).
+                // The buffer is removed even if the statement fails.
                 // render() is top-level only, so a body statement never stops execution
                 statement => {
-                    env.execute(statement, false)?;
+                    env.outputs.push(Markup::default());
+                    let result = env.execute(statement, false);
+                    let written = env.outputs.pop().unwrap_or_default();
+                    result?;
+                    out.append(written);
                 }
             }
         }
