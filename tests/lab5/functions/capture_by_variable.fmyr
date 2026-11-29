@@ -1,0 +1,5 @@
+# A closure sees the variable itself, not a copy made when it was created.
+let x = 1
+function show() { print(x) }
+x = 2
+show()    # expect: 2

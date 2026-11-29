@@ -1,0 +1,9 @@
+# A function expression bound with let can call itself through that name.
+let fact = function(n) {
+  if (n <= 1) { return 1 }
+  return n * fact(n - 1)
+}
+print(fact(5))    # expect: 120
+print(fact)       # expect: <fn>
+function named() { }
+print(named)      # expect: <fn named>

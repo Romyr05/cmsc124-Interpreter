@@ -1,0 +1,7 @@
+# Each call gets a fresh scope: a let in one call is new in the next.
+function f() {
+  let local = 1
+  return local
+}
+print(f())    # expect: 1
+print(f())    # expect: 1

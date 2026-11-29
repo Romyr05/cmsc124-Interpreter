@@ -1,0 +1,2 @@
+function f() { }
+function f() { }    # expect runtime error: Variable 'f' already declared.

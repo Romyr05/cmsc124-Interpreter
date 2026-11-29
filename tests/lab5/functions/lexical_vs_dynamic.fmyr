@@ -1,0 +1,9 @@
+# The body sees the bindings around its definition, not its caller's.
+# Dynamic scope would print "Go away".
+let greeting = "Hello"
+function greet() { print(greeting) }
+function rude() {
+  let greeting = "Go away"
+  greet()
+}
+rude()    # expect: Hello

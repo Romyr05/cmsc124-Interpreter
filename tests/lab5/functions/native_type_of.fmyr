@@ -1,0 +1,7 @@
+print(type_of(1))          # expect: number
+print(type_of("a"))        # expect: string
+print(type_of(true))       # expect: bool
+print(type_of(null))       # expect: null
+print(type_of(div() { }))  # expect: component
+print(type_of(type_of))    # expect: function
+print(type_of(function() { }))  # expect: function
