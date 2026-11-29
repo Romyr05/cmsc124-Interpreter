@@ -84,7 +84,7 @@ fn append_script_children(
                     // inserting a component here would emit tags into JS.
                     if value.is_markup() {
                         return Err(RuntimeError::new(
-                            element.line,
+                            expr.line().unwrap_or(element.line),
                             "Components are not allowed inside a script body.",
                         ));
                     }
@@ -96,9 +96,9 @@ fn append_script_children(
                 }
                 // The parser rejects nested elements inside script bodies.
                 // This arm only protects the generator if that invariant breaks.
-                TopLevel::Element(_) => {
+                TopLevel::Element(element) => {
                     return Err(RuntimeError::new(
-                        0,
+                        element.line,
                         "Elements are not allowed inside a script body.",
                     ));
                 }
