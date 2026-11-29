@@ -190,6 +190,7 @@ statement   -> element
              | ifStmt
              | whileStmt
              | letDecl
+             | constDecl
              | funDecl
              | returnStmt
              | renderStmt
@@ -200,10 +201,11 @@ ifStmt      -> "if" "(" expression ")" block
                ( "else" ( ifStmt | block ) )?
 whileStmt   -> "while" "(" expression ")" block
 block       -> "{" ( blockStmt | NEWLINE )* "}"
-blockStmt   -> ifStmt | whileStmt | letDecl | funDecl | returnStmt
+blockStmt   -> ifStmt | whileStmt | letDecl | constDecl | funDecl | returnStmt
              | assignment | exprStmt
 
 letDecl     -> "let" IDENTIFIER ( "=" expression )?
+constDecl   -> "const" IDENTIFIER "=" expression
 funDecl     -> "function" IDENTIFIER function
 function    -> "(" params? ")" block
 params      -> IDENTIFIER ( "," IDENTIFIER )*
@@ -267,7 +269,8 @@ For `(2 + 3)`, `--parse` prints:
 
 Operators use prefix notation, parentheses become `(group <expr>)`, and numbers
 include a fractional part (`2.0`). Statements include `(let name <expr>)` and
-`(= name <expr>)`; uninitialized declarations print `(let name)`. A call prints
+`(= name <expr>)`; uninitialized declarations print `(let name)`, and
+`const name = <expr>` prints `(const name <expr>)`. A call prints
 `(call <callee> <args>...)`, so `print(x)` is `(call print x)`. A declaration
 prints `(fun name (a b) (body ...))`, a function expression `(fun (a b) (body ...))`,
 and `return` prints `(return <expr>)` or `(return)`.
@@ -631,6 +634,7 @@ session or erase earlier global bindings.
 ### Scope and bindings
 
 - Declaration: `let name = expression`, or `let name` with no value yet. `let` creates the binding in the current scope. The initializer runs before inserting the new binding; a failed initializer inserts nothing. An inner `let x = x` reads the enclosing `x` before shadowing it.
+- Constants (#32): `const name = expression` declares like `let`, but the value is required (`const x` alone is a syntax error: `Expected '=' after constant name`) and the binding can never be assigned again. Assigning to it, from any scope or function that finds it, is a runtime error (exit 70): `Cannot assign to constant 'x'.` An inner `let x` may still shadow a constant `x`; the new binding is an ordinary one.
 - Scopes: the file (or REPL session) is the global scope. Every element body `{ ... }` is a new scope nested inside the one around it, to any depth. Bindings declared in a body disappear when the body ends.
 - Lookup is lexical (static scope): each scope links to the scope around it in the source, not to the active caller. A function call's scope links to the scope where the function was created (its closure), so a function body sees the bindings around its definition, never its caller's locals. Search starts in the innermost scope and the first matching binding wins. `tests/lab5/functions/lexical_vs_dynamic.fmyr` shows the difference.
 - Closures capture variables, not copies: a function sees later assignments to the bindings it captured, and an assignment inside a function updates the captured binding.

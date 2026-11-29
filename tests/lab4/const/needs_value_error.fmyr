@@ -1,0 +1,3 @@
+# a const must have a value: it could never get one later
+const x    # expect error: Expected '=' after constant name
+# expect nothing

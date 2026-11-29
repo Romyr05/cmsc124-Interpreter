@@ -7,7 +7,7 @@ use crate::parser::TopLevel;
 use crate::render;
 use crate::token_types::TokenType;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -27,6 +27,9 @@ type ScopeRef = Rc<RefCell<Scope>>;
 #[derive(Default)]
 pub struct Scope {
     values: HashMap<String, Option<Value>>,
+    // names in `values` declared with const (#32); assign refuses them.
+    // Bindings are never removed from a scope, so the two never disagree.
+    consts: HashSet<String>,
     parent: Option<ScopeRef>,
 }
 
@@ -34,6 +37,7 @@ impl Scope {
     fn child_of(parent: &ScopeRef) -> ScopeRef {
         Rc::new(RefCell::new(Scope {
             values: HashMap::new(),
+            consts: HashSet::new(),
             parent: Some(Rc::clone(parent)),
         }))
     }
@@ -212,12 +216,16 @@ impl Environment {
                 name,
                 initializer,
                 line,
+                constant,
             } => {
                 let value = match initializer {
                     Some(expr) => Some(self.evaluate(expr)?),
                     None => None,
                 };
                 self.define(name, value, *line)?;
+                if *constant {
+                    self.current.borrow_mut().consts.insert(name.clone());
+                }
             }
             // function name(...) { ... } binds the name like `let`. The function
             // captures the current scope, which is also where its name goes, so
@@ -385,6 +393,17 @@ impl Environment {
         value: &Expr<'static>,
         line: usize,
     ) -> Result<(), RuntimeError> {
+        // checked before anything runs, so the fast append below and the right
+        // side's side effects never happen for a constant. The nearest binding
+        // decides: an inner `let x` shadowing a const x can be assigned.
+        if let Some(scope) = self.find_scope(name)
+            && scope.borrow().consts.contains(name)
+        {
+            return Err(RuntimeError::new(
+                line,
+                format!("Cannot assign to constant '{}'.", name),
+            ));
+        }
         if let Some(result) = self.try_append_in_place(name, value) {
             return result;
         }
