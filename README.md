@@ -200,8 +200,9 @@ ifStmt      -> "if" "(" expression ")" block
                ( "else" ( ifStmt | block ) )?
 whileStmt   -> "while" "(" expression ")" block
 block       -> "{" ( blockStmt | NEWLINE )* "}"
-blockStmt   -> ifStmt | whileStmt | letDecl | funDecl | returnStmt
-             | assignment | exprStmt
+blockStmt   -> element | ifStmt | whileStmt | letDecl | funDecl | returnStmt
+             | assignment | exprStmt     # element: not in a function, script,
+                                         # or style body, or an if/while inside one
 
 letDecl     -> "let" IDENTIFIER ( "=" expression )?
 funDecl     -> "function" IDENTIFIER function

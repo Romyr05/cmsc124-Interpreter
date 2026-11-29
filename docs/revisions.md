@@ -55,3 +55,4 @@
 3. Function, script, and style bodies still reject elements, also inside their `if`/`while`.
 
 4. Bare text in an `if`/`while` body (`if (c) { "hi" }`) still adds nothing; wrap it in an element: `text() { "hi" }`.
+5. README grammar: `blockStmt` now lists `element`, with the function/script/style exception.
