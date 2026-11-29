@@ -446,6 +446,9 @@ pass it to `render`.
   inside a JavaScript string. JavaScript reads `<\/` the same as `</`, so you write
   `</script>` normally and the document keeps its closing tag. Other `</`, such as
   `x</re/`, are left alone. This applies to inline bodies and `src` files alike.
+- `<!--` is written as `<\!--` for the same reason: followed by `<script`, it
+  switches the HTML parser to a mode where the real `</script>` no longer closes
+  the block. In a JavaScript string `\!` reads as `!`.
 - A top-level script prints a complete default document to stdout, like any other
   element. To attach JavaScript to a rendered page, nest the script inside the
   element passed to `render`.

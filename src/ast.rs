@@ -184,6 +184,9 @@ pub fn script_tag(javascript: &str) -> String {
         copied = start + 2;
     }
     escaped.push_str(&javascript[copied..]);
+    // `<!--` followed by `<script` switches the parser to a mode where the real
+    // `</script>` no longer closes the block. Without `<!--` that mode can't start.
+    let escaped = escaped.replace("<!--", "<\\!--");
     format!("<script>{}</script>", escaped)
 }
 
