@@ -21,7 +21,23 @@ use crate::token_types::TokenType;
 use crate::tree_printer::print_statement;
 use std::{fs, process::ExitCode};
 
+// Stack size of the interpreter thread. Every Framyr call uses several Rust
+// stack frames (evaluate -> call -> execute -> evaluate ...), and the default
+// 8 MB main-thread stack can run out before the call depth limit (1000) is
+// reached. Running out of stack aborts the process with no catchable error,
+// so the interpreter runs on a thread with room for the limit to trip first.
+const INTERPRETER_STACK_BYTES: usize = 256 * 1024 * 1024;
+
 fn main() -> ExitCode {
+    let interpreter = std::thread::Builder::new()
+        .stack_size(INTERPRETER_STACK_BYTES)
+        .spawn(run_cli)
+        .expect("failed to start the interpreter thread");
+    // a panic inside the interpreter is a bug; Rust's own exit code for it is 101
+    interpreter.join().unwrap_or(ExitCode::from(101))
+}
+
+fn run_cli() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
 
     let result = match args.get(1).map(|s| s.as_str()) {

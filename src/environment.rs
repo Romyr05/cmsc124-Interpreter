@@ -11,6 +11,11 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+// Calls deeper than this stop with a "Stack overflow." runtime error instead of
+// crashing the interpreter (#94). main.rs runs the interpreter on a thread with
+// a large stack so this limit is reached before the real stack runs out.
+const MAX_CALL_DEPTH: usize = 1000;
+
 // A scope shared by everyone who can still reach it: the code running in it,
 // its child scopes, and every function created inside it.
 type ScopeRef = Rc<RefCell<Scope>>;
@@ -77,6 +82,8 @@ pub enum Flow {
 // keep its defining scope after that block has ended.
 pub struct Environment {
     current: ScopeRef,
+    // number of function calls running right now, for the depth limit
+    depth: usize,
     // Source file being run. render() uses it to choose the sibling .html
     // output path; the REPL has no source file, so this stays None there.
     source_path: Option<PathBuf>,
@@ -86,6 +93,7 @@ impl Default for Environment {
     fn default() -> Self {
         Environment {
             current: Rc::new(RefCell::new(Scope::default())),
+            depth: 0,
             source_path: None,
         }
     }
@@ -270,7 +278,8 @@ impl Environment {
         }))
     }
 
-    // The one call path (#89): callable check, arity check, then run. `args` were already evaluated, left
+    // The one call path (#89): callable check, arity check, depth check, then
+    // run. `args` were already evaluated, left
     // to right, in the caller's scope. `line` is the call's '('.
     pub(crate) fn call(
         &mut self,
@@ -288,10 +297,19 @@ impl Environment {
                 format!("Expected {} arguments but got {}.", arity, args.len()),
             ));
         }
-        match callee {
+        if self.depth >= MAX_CALL_DEPTH {
+            return Err(RuntimeError::new(line, "Stack overflow."));
+        }
+
+        // counted down again on success and on error, so the REPL can keep
+        // making calls after a failed one
+        self.depth += 1;
+        let result = match callee {
             Value::Function(function) => self.call_function(&function, args),
             _ => unreachable!("checked above"),
-        }
+        };
+        self.depth -= 1;
+        result
     }
 
     // Run a user function. Its scope's parent is the function's closure, not
