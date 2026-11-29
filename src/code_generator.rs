@@ -118,8 +118,13 @@ fn append_element(
 ) -> Result<(), RuntimeError> {
     // <script> content is JavaScript, not HTML: no escaping and no styling.
     if element.kind == TokenType::Script {
+        let mut script = String::new();
+        append_script_children(element, &mut script, env)?;
         body.push_str("<script>");
-        append_script_children(element, body, env)?;
+        // The HTML parser ends <script> at the first literal `</`, even inside a
+        // JavaScript string. `<\/` is the same string to JavaScript and keeps
+        // the document intact.
+        body.push_str(&script.replace("</", "<\\/"));
         body.push_str("</script>");
         return Ok(());
     }
