@@ -1,0 +1,3 @@
+# \n is a newline character
+print("a\nb")    # expect: a
+# expect: b

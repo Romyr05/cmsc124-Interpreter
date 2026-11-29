@@ -5,6 +5,7 @@ use crate::errors::ParseError;
 use crate::keyword_list::{
     attribute_name, element_name, is_attribute_keyword, is_element_keyword, is_event_attribute,
 };
+use crate::scanner::decode_escapes;
 use crate::token_types::{Token, TokenType};
 use std::rc::Rc;
 
@@ -427,8 +428,9 @@ impl<'a> Parser<'a> {
             }
 
             TokenType::String => {
+                // the lexeme is the raw text between the quotes; decode \n, \" ...
                 let raw = self.advance().lexeme;
-                let s = raw.trim_matches('"').to_string();
+                let s = decode_escapes(raw);
                 Ok(Expr::Literal {
                     value: Value::Str(s),
                 })

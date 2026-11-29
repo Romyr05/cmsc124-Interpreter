@@ -1,0 +1,2 @@
+# escapes are decoded once, so length counts characters, not backslashes
+print(length("a\nb"))    # expect: 3

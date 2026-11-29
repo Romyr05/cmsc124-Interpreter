@@ -170,6 +170,24 @@ impl<'a> Tokenizer<'a> {
                                 break;
                             }
                             '\n' => self.line += 1,
+                            // an escape: skip the backslash and check the character
+                            // after it, so \" does not end the string. The raw text is
+                            // kept in the lexeme; the parser decodes it (#59).
+                            '\\' => {
+                                self.cursor += ch.len_utf8();
+                                let Some(next) = self.peek() else { break };
+                                if escaped_char(next).is_none() {
+                                    error.push(ScanError::InvalidEscape {
+                                        line: self.line,
+                                        ch: next,
+                                    });
+                                }
+                                if next == '\n' {
+                                    self.line += 1;
+                                }
+                                self.cursor += next.len_utf8();
+                                continue;
+                            }
                             _ => {}
                         }
                         self.cursor += ch.len_utf8();
@@ -289,4 +307,36 @@ impl<'a> Tokenizer<'a> {
         }
         (tokens, error)
     }
+}
+
+// The escapes a string literal may contain, and the character each one stands
+// for. The scanner uses it to reject anything else; decode_escapes uses it to
+// build the value, so the list of escapes is written once.
+pub fn escaped_char(c: char) -> Option<char> {
+    match c {
+        '"' => Some('"'),
+        '\\' => Some('\\'),
+        'n' => Some('\n'),
+        't' => Some('\t'),
+        _ => None,
+    }
+}
+
+// A string literal's raw text (between the quotes) to its value: \n becomes a
+// newline, and so on. The scanner already rejected unknown escapes, so every
+// backslash here starts a valid one.
+pub fn decode_escapes(raw: &str) -> String {
+    let mut value = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            value.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some(next) => value.push(escaped_char(next).unwrap_or(next)),
+            None => value.push(c),
+        }
+    }
+    value
 }

@@ -145,7 +145,7 @@ expression operator.
 | Kind | Syntax | Produces |
 |---|---|---|
 | number | e.g. `42`, `3.14` | Numeric value (int or float, `Token::Number`) |
-| string | double-quoted, e.g. `"hello"`; literal newlines allowed, escapes not decoded | String value |
+| string | double-quoted, e.g. `"hello"`; literal newlines allowed; escapes `\"` `\\` `\n` `\t` are decoded, any other escape is a syntax error (exit 65) | String value |
 | boolean | `true`, `false` | Boolean value (`Token::Boolean`) |
 | null | `null` | Absence-of-value / null reference (`Token::Null`) |
 
@@ -484,8 +484,10 @@ pass it to `render`.
   that variable as the final expression.
 - `src` links a JavaScript file instead of writing it in the body; see
   [src](#src). Other non-event attributes are parsed but ignored.
-- Strings keep the normal literal rules: no escape decoding, and literal newlines
-  are allowed. Use single quotes for JavaScript string literals. A literal
+- Strings keep the normal literal rules: `\"` `\\` `\n` `\t` are decoded, and literal
+  newlines are allowed. Use single quotes for JavaScript string literals (or `\"`).
+  Escapes are decoded before the JavaScript sees them, so a JavaScript `\n` inside a
+  JavaScript string is written `\\n` in Framyr. A literal
   `</script>` in the JavaScript closes the HTML tag early; it is not escaped.
 
 ### style
@@ -903,7 +905,6 @@ would each need a larger evaluation model, so they remain future work.
 
 - REPL submissions must be complete on one line (#74).
 - Parser diagnostics currently lack line numbers (#75).
-- String escapes are not decoded; literal newlines in strings are supported (#59).
 - Only `color` affects element styling; `on_click` emits a behavior attribute;
   the other parsed attributes are ignored.
 - `box` and `image` currently emit only their contents. Additional components,

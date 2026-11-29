@@ -8,6 +8,8 @@ pub enum ScanError {
     UnterminatedString { line: usize },
     UnexpectedChar { line: usize, ch: char },
     UnterminatedComment { line: usize },
+    // a backslash followed by a character that is not a supported escape
+    InvalidEscape { line: usize, ch: char },
 }
 
 impl fmt::Display for ScanError {
@@ -21,6 +23,15 @@ impl fmt::Display for ScanError {
             }
             ScanError::UnterminatedComment { line } => {
                 write!(f, "[line {}] Error: Unterminated comment", line)
+            }
+            ScanError::InvalidEscape { line, ch } => {
+                // escape_debug shows a line break as \n instead of breaking the message
+                write!(
+                    f,
+                    "[line {}] Error: Invalid escape sequence: \\{}",
+                    line,
+                    ch.escape_debug()
+                )
             }
         }
     }
