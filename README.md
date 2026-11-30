@@ -646,10 +646,12 @@ pass it to `render`.
 
 ### Truthiness
 
-Only `false` and `null` are falsey. Numbers (including `0`) and strings
-(including `""`) are truthy. `not` returns the inverse truthiness as a boolean.
-`and` and `or` also return booleans: `and` skips its right operand when the
-left operand is falsey, and `or` skips it when the left operand is truthy.
+The falsey values are `false`, `null`, numeric zero (`0` and `-0`), and the
+empty string `""`. Every other value is truthy, including `NaN`, non-empty
+strings, components, scripts, functions, and natives. `not` returns the inverse
+truthiness as a boolean. `and` and `or` also return booleans: `and` skips its
+right operand when the left operand is falsey, and `or` skips it when the left
+operand is truthy.
 
 ### Operator semantics
 
