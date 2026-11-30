@@ -93,6 +93,8 @@ pub enum RuntimeErrorKind {
     // ---- element attributes
     // the str is the attribute name, e.g. "padding"
     AttributeMustBeString(&'static str),
+    AttributeMustBeText(&'static str),
+    AttributeMustBeBoolean(&'static str),
     AttributeMustBeNumberOrString(&'static str),
     InvalidAttributeValue {
         attribute: &'static str,
@@ -138,7 +140,7 @@ impl fmt::Display for RuntimeErrorKind {
                 write!(f, "Operands must be two numbers or two strings.")
             }
             UnknownUnaryOperator => write!(f, "Unknown unary operator."),
-            UnsupportedOperator => write!(f, "Operator not supported yet."),
+            UnsupportedOperator => write!(f, "Operator not supported."),
             NotCallable => write!(f, "Can only call functions."),
             WrongArgumentCount { expected, got } => {
                 write!(f, "Expected {} arguments but got {}.", expected, got)
@@ -146,6 +148,10 @@ impl fmt::Display for RuntimeErrorKind {
             StackOverflow => write!(f, "Stack overflow."),
             LengthExpectsString => write!(f, "length() expects a string."),
             AttributeMustBeString(attribute) => write!(f, "{} must be a string.", attribute),
+            AttributeMustBeText(attribute) => write!(f, "{} must be text.", attribute),
+            AttributeMustBeBoolean(attribute) => {
+                write!(f, "{} must be true or false.", attribute)
+            }
             AttributeMustBeNumberOrString(attribute) => {
                 write!(f, "{} must be a number or a string.", attribute)
             }

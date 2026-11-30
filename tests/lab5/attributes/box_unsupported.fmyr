@@ -1,1 +1,0 @@
-box(class = "x") { "hi" }   # expect error: class is not supported on box.

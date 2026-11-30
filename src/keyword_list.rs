@@ -20,6 +20,18 @@ pub fn keywords_lookup(word: &str) -> TokenType {
         "image" => TokenType::Image,
         "div" => TokenType::Div,
         "par" => TokenType::Paragraph,
+        "input" => TokenType::Input,
+        "checkbox" => TokenType::Checkbox,
+        "radio" => TokenType::Radio,
+        "slider" => TokenType::Slider,
+        "dropdown" => TokenType::Dropdown,
+        "icon" => TokenType::Icon,
+        "list" => TokenType::List,
+        "grid" => TokenType::Grid,
+        "row" => TokenType::Row,
+        "column" => TokenType::Column,
+        "option" => TokenType::Option,
+        "item" => TokenType::Item,
         // literals
         "true" | "false" => TokenType::Boolean,
         "null" => TokenType::Null,
@@ -55,6 +67,18 @@ pub fn is_element_keyword(token_type: TokenType) -> bool {
             | TokenType::Image
             | TokenType::Div
             | TokenType::Paragraph
+            | TokenType::Input
+            | TokenType::Checkbox
+            | TokenType::Radio
+            | TokenType::Slider
+            | TokenType::Dropdown
+            | TokenType::Icon
+            | TokenType::List
+            | TokenType::Grid
+            | TokenType::Row
+            | TokenType::Column
+            | TokenType::Option
+            | TokenType::Item
             | TokenType::Script
             | TokenType::Style
             | TokenType::Stylesheet
@@ -75,8 +99,8 @@ pub fn is_css_element(token_type: TokenType) -> bool {
     matches!(token_type, TokenType::Style | TokenType::Stylesheet)
 }
 
-pub fn is_event_attribute(token_type: TokenType) -> bool {
-    matches!(token_type, TokenType::OnClick)
+pub fn is_event_name(name: &str) -> bool {
+    matches!(name, "on_click" | "on_change")
 }
 
 pub fn is_attribute_keyword(token_type: TokenType) -> bool {
@@ -91,8 +115,9 @@ pub fn is_attribute_keyword(token_type: TokenType) -> bool {
             | TokenType::StyleWidth
             | TokenType::StyleColor
             | TokenType::StyleBorder
+            | TokenType::OnClick
             | TokenType::Src
-    ) || is_event_attribute(token_type)
+    )
 }
 
 pub fn element_name(token_type: TokenType) -> &'static str {
@@ -103,6 +128,18 @@ pub fn element_name(token_type: TokenType) -> &'static str {
         TokenType::Image => "image",
         TokenType::Div => "div",
         TokenType::Paragraph => "par",
+        TokenType::Input => "input",
+        TokenType::Checkbox => "checkbox",
+        TokenType::Radio => "radio",
+        TokenType::Slider => "slider",
+        TokenType::Dropdown => "dropdown",
+        TokenType::Icon => "icon",
+        TokenType::List => "list",
+        TokenType::Grid => "grid",
+        TokenType::Row => "row",
+        TokenType::Column => "column",
+        TokenType::Option => "option",
+        TokenType::Item => "item",
         TokenType::Script => "script",
         TokenType::Style => "style",
         TokenType::Stylesheet => "stylesheet",
@@ -128,9 +165,10 @@ pub fn attribute_name(token_type: TokenType) -> &'static str {
 }
 
 // Maps a DSL event attribute to the HTML event-handler attribute it emits.
-pub fn event_html_name(token_type: TokenType) -> &'static str {
-    match token_type {
-        TokenType::OnClick => "onclick",
+pub fn event_html_name(name: &str) -> &'static str {
+    match name {
+        "on_click" => "onclick",
+        "on_change" => "onchange",
         _ => "?event",
     }
 }

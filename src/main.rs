@@ -1,5 +1,6 @@
 mod ast;
 mod code_generator;
+mod components;
 mod environment;
 mod errors;
 mod evaluator;
