@@ -44,6 +44,12 @@ reused.
 
 `.fmyr`, matching the `ext` field in each `tests/lab*/manifest.json`.
 
+Editor support: [VS Code extension](extensions) with syntax highlighting, bracket matching, and comment toggling. Install it from the repository root:
+
+```bash
+code --install-extension extensions/framyr-0.1.0.vsix
+```
+
 ## Lexical structure
 
 ### Keywords
