@@ -1,5 +1,5 @@
-use crate::ast::{Expr, FunctionDef, Value};
-use crate::code_generator::generate;
+use crate::ast::{Expr, FunctionDef, Markup, Value};
+use crate::code_generator::{generate, generate_fragment};
 use crate::errors::{RuntimeError, RuntimeErrorKind};
 use crate::evaluator::{is_silent_call, is_truthy, stringify};
 use crate::natives::Native;
@@ -88,6 +88,10 @@ pub struct Environment {
     // Source file being run. render() uses it to choose the sibling .html
     // output path; the REPL has no source file, so this stays None there.
     source_path: Option<PathBuf>,
+    // HTML buffers of the element bodies running right now, innermost last
+    // (#98). An element inside an if/while in a body is added to the last one.
+    // Empty at top level, where an element prints its HTML as before.
+    pub(crate) outputs: Vec<Markup>,
 }
 
 impl Default for Environment {
@@ -96,6 +100,7 @@ impl Default for Environment {
             current: global_scope(),
             depth: 0,
             source_path: None,
+            outputs: Vec::new(),
         }
     }
 }
@@ -195,8 +200,19 @@ impl Environment {
                     println!("{}", stringify(&value));
                 }
             }
-            // a top-level element: its HTML is printed once the whole element is built
-            TopLevel::Element(element) => println!("{}", generate(element, self)?),
+            // An element inside an element body's if/while adds its markup to
+            // that body. Otherwise (top level, including a top-level if/while)
+            // its HTML is printed once the whole element is built.
+            TopLevel::Element(element) => {
+                if self.outputs.is_empty() {
+                    println!("{}", generate(element, self)?);
+                } else {
+                    let markup = generate_fragment(element, self)?;
+                    if let Some(out) = self.outputs.last_mut() {
+                        out.append(markup);
+                    }
+                }
+            }
             // render builds one document, writes it beside the source file, and
             // ends interpretation by returning Flow::Stop.
             TopLevel::Render {

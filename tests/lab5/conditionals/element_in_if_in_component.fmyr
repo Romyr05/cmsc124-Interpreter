@@ -1,0 +1,5 @@
+# a bound component built with an if keeps the chosen element
+let c = div() {
+  if (false) { text() { "no" } } else { text() { "yes" } }
+}
+par() { c }   # expect: <!DOCTYPE html><html lang="html"><head></head><body><p><div><h1>yes</h1></div></p></body></html>

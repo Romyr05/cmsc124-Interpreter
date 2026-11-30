@@ -8,9 +8,9 @@ use crate::keyword_list::{
 use crate::token_types::{Token, TokenType};
 use std::rc::Rc;
 
-// Body diagnostics: control-flow bodies and script bodies both reject nested
-// elements, but the message names the body that was actually used.
-const CONTROL_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside an if or while body";
+// Body diagnostics: script, style, and function bodies reject nested elements,
+// and so do the if/while bodies inside them. The message names the body that
+// was actually used.
 const SCRIPT_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a script body";
 const STYLE_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a style body";
 const FUNCTION_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a function body";
@@ -36,6 +36,10 @@ pub struct Parser<'a> {
     // while bodies), but not in an element body, even one inside a function
     in_function: bool,
     in_element: bool,
+    // whether an if/while body here may hold elements (#98): None means yes
+    // (top level, or an element body, where they add to that element's HTML);
+    // Some(message) means no, inside a script, style, or function body.
+    control_elements_error: Option<&'static str>,
 }
 
 #[derive(Debug, Clone)]
@@ -94,6 +98,7 @@ impl<'a> Parser<'a> {
             seen_render: false,
             in_function: false,
             in_element: false,
+            control_elements_error: None,
         }
     }
 
@@ -469,10 +474,16 @@ impl<'a> Parser<'a> {
         // Script and style bodies are raw JavaScript/CSS source, not HTML:
         // statements and string expressions are allowed, but nested elements
         // are a parse error.
-        let (allow_elements, body_name, elements_error) = match kind.token_type {
-            TokenType::Script => (false, "script", SCRIPT_BODY_ELEMENTS_ERROR),
-            TokenType::Style => (false, "style", STYLE_BODY_ELEMENTS_ERROR),
-            _ => (true, "element", CONTROL_BODY_ELEMENTS_ERROR),
+        // An if/while inside the body follows the same rule as the body.
+        let control_elements_error = match kind.token_type {
+            TokenType::Script => Some(SCRIPT_BODY_ELEMENTS_ERROR),
+            TokenType::Style => Some(STYLE_BODY_ELEMENTS_ERROR),
+            _ => None,
+        };
+        let body_name = match kind.token_type {
+            TokenType::Script => "script",
+            TokenType::Style => "style",
+            _ => "element",
         };
         // A linking element needs no body: `script(src = "app.js")` is complete
         // without `{ }`. Without src the body is the content, so it is required.
@@ -481,8 +492,11 @@ impl<'a> Parser<'a> {
         } else {
             // an element body builds HTML, so `return` inside it is an error
             let outer = std::mem::replace(&mut self.in_element, true);
-            let children = self.body(allow_elements, body_name, elements_error);
+            let outer_control =
+                std::mem::replace(&mut self.control_elements_error, control_elements_error);
+            let children = self.control_body(body_name);
             self.in_element = outer;
+            self.control_elements_error = outer_control;
             children?
         };
 
@@ -542,6 +556,14 @@ impl<'a> Parser<'a> {
         Ok(children)
     }
 
+    // A body whose element rule comes from where it is: elements are allowed
+    // unless control_elements_error says otherwise. Used by element bodies,
+    // if/else/while bodies, and function bodies.
+    fn control_body(&mut self, what: &str) -> Result<Vec<TopLevel<'static>>, ParseError<'a>> {
+        let error = self.control_elements_error;
+        self.body(error.is_none(), what, error.unwrap_or_default())
+    }
+
     // if ( expression ) { statements } ( else if ... | else { statements } )?
     // (the `if` was already consumed). `else` must be on the same line as the `}`,
     // since the newline after `}` ends the statement. A dangling else binds to the
@@ -550,13 +572,13 @@ impl<'a> Parser<'a> {
         self.expect(TokenType::LeftParen, "Expected '(' after 'if'")?;
         let condition = self.expression()?;
         self.expect(TokenType::RightParen, "Expected ')' after if condition")?;
-        let then_branch = self.body(false, "if", CONTROL_BODY_ELEMENTS_ERROR)?;
+        let then_branch = self.control_body("if")?;
         let else_branch = if self.consume_on_type(&[TokenType::Else]) {
             if self.consume_on_type(&[TokenType::If]) {
                 // else if: an else whose body is another if
                 Some(vec![self.if_statement()?])
             } else {
-                Some(self.body(false, "else", CONTROL_BODY_ELEMENTS_ERROR)?)
+                Some(self.control_body("else")?)
             }
         } else {
             None
@@ -573,7 +595,7 @@ impl<'a> Parser<'a> {
         self.expect(TokenType::LeftParen, "Expected '(' after 'while'")?;
         let condition = self.expression()?;
         self.expect(TokenType::RightParen, "Expected ')' after while condition")?;
-        let body = self.body(false, "while", CONTROL_BODY_ELEMENTS_ERROR)?;
+        let body = self.control_body("while")?;
         Ok(TopLevel::While { condition, body })
     }
 
@@ -844,9 +866,15 @@ impl<'a> Parser<'a> {
         // itself is written inside an element body
         let outer_function = std::mem::replace(&mut self.in_function, true);
         let outer_element = std::mem::replace(&mut self.in_element, false);
-        let body = self.body(false, "function", FUNCTION_BODY_ELEMENTS_ERROR);
+        // a function body (and every if/while in it) holds statements only: a
+        // function makes a component by returning an element expression
+        let outer_control = self
+            .control_elements_error
+            .replace(FUNCTION_BODY_ELEMENTS_ERROR);
+        let body = self.control_body("function");
         self.in_function = outer_function;
         self.in_element = outer_element;
+        self.control_elements_error = outer_control;
 
         Ok(Rc::new(FunctionDef {
             name,

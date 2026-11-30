@@ -46,3 +46,16 @@
 
 ### Error kinds
 1. Runtime errors are an enum (`RuntimeErrorKind`) instead of free text. Each message is written once; every message is unchanged. Parse errors are not changed. (#107)
+
+### Elements in if/while
+1. Elements are allowed inside `if`/`while` bodies. Inside an element body they join that element's HTML, in source order. (#98)
+    ```
+    div() {
+      if (logged_in) { text() { "welcome" } } else { button() { "log in" } }
+    }
+    ```
+2. At top level, an element in an `if`/`while` prints its page like a top-level element.
+3. Function, script, and style bodies still reject elements, also inside their `if`/`while`.
+
+4. Bare text in an `if`/`while` body (`if (c) { "hi" }`) still adds nothing; wrap it in an element: `text() { "hi" }`.
+5. README grammar: `blockStmt` now lists `element`, with the function/script/style exception.

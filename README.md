@@ -200,8 +200,9 @@ ifStmt      -> "if" "(" expression ")" block
                ( "else" ( ifStmt | block ) )?
 whileStmt   -> "while" "(" expression ")" block
 block       -> "{" ( blockStmt | NEWLINE )* "}"
-blockStmt   -> ifStmt | whileStmt | letDecl | funDecl | returnStmt
-             | assignment | exprStmt
+blockStmt   -> element | ifStmt | whileStmt | letDecl | funDecl | returnStmt
+             | assignment | exprStmt     # element: not in a function, script,
+                                         # or style body, or an if/while inside one
 
 letDecl     -> "let" IDENTIFIER ( "=" expression )?
 funDecl     -> "function" IDENTIFIER function
@@ -702,7 +703,18 @@ The scope tests provide concrete traces:
 - `if (condition) { ... } else { ... }`: parentheses and braces are required. The condition uses the truthiness rule above, and only the chosen branch runs; the other branch is never evaluated. `else` is optional: with no `else`, a falsey condition does nothing. `else if (...) { ... }` chains another condition.
 - `else` goes on the same line as the closing `}` (`} else {`), because the newline after `}` ends the `if` statement.
 - Each branch body is its own scope, like an element body: a `let` inside it disappears when the branch ends, and assignment can update outer bindings.
-- Branch bodies hold statements only (`let`, assignment, `print`, `if`, bare expressions); an element inside one is a parse error (exit 65). An `if` may appear inside an element body.
+- Branch and loop bodies may hold elements (#98). Inside an element body, an element in an `if`/`while` adds its HTML to that element, at the position of the `if`/`while` and in source order; a `while` adds its elements once per iteration. At top level, an element in an `if`/`while` prints its page the same way a top-level element does. Inside a function, script, or style body, an element in an `if`/`while` is still a parse error (exit 65), the same rule as the body itself.
+
+  ```text
+  div() {
+    if (logged_in) {
+      text() { "welcome" }
+    } else {
+      button() { "log in" }
+    }
+  }
+  ```
+- Bare expressions in a branch or loop body (such as `"text"`) are evaluated but add nothing to the HTML; wrap text in an element (`text() { "..." }`).
 - `while (condition) { ... }`: checks the condition, runs the body if truthy, and checks again. A falsey first check runs the body zero times. Assignment in the body updates the outer binding, which is how a loop ends. Each iteration gets a fresh body scope, so a `let` inside the body is new every time (no redeclaration error) and is gone after the loop. There is no `for` loop yet.
 - Logical operators return booleans, using the short-circuit rules above.
 - Dangling else binds to: the nearest `if`. With required braces the question only arises through `else if`, which always belongs to the `if` just before it.
