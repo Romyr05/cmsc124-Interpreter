@@ -1,0 +1,69 @@
+# .github/workflows/sync-playground.yml
+# Keeps the website's playground on the latest interpreter.
+# Flow (lab-tests passes on main -> build wasm -> copy framyr.js + framyr_bg.wasm
+# into the website repo -> commit and push there -> Vercel redeploys the site)
+# See docs/wasm.md, section 10.
+name: sync-playground
+on:
+  # run after the lab-tests workflow finishes on main, so only a build that
+  # passed every test reaches the live site
+  workflow_run:
+    workflows: [lab-tests]
+    types: [completed]
+    branches: [main]
+  # also allow a manual run from the Actions tab
+  workflow_dispatch:
+
+env:
+  WEBSITE_REPO: d3nzus/framyr-site   # the website (Vite + React), deployed to framyr.vercel.app
+  WEBSITE_BRANCH: main               # the branch Vercel deploys from
+  WEBSITE_DIR: public/framyr         # Vite serves public/ as-is, at /framyr/...
+
+jobs:
+  sync:
+    # workflow_run fires on failure too; skip unless the tests passed
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      # the exact commit the tests ran on (for workflow_run), not whatever main is now
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      # compiled from source: slower (a few minutes) but needs no third-party action
+      - run: cargo install wasm-pack --locked
+
+      - run: wasm-pack build --target web
+
+      # a second checkout, of the website repo, into ./website; the token is
+      # what allows pushing to a repo other than this one. WEBSITE_TOKEN is a
+      # classic personal access token (public_repo scope) of a collaborator on
+      # the website repo, saved in this repo's Actions secrets.
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ env.WEBSITE_REPO }}
+          ref: ${{ env.WEBSITE_BRANCH }}
+          token: ${{ secrets.WEBSITE_TOKEN }}
+          path: website
+
+      - name: Copy the build into the website and push
+        working-directory: website
+        run: |
+          mkdir -p "$WEBSITE_DIR"
+          cp ../pkg/framyr.js ../pkg/framyr_bg.wasm "$WEBSITE_DIR/"
+          git add "$WEBSITE_DIR"
+          # nothing changed (e.g. a docs-only commit): no empty commit, no redeploy
+          if git diff --cached --quiet; then
+            echo "Playground files unchanged; nothing to push."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update Framyr playground build from ${GITHUB_REPOSITORY}@${SOURCE_SHA::7}"
+          git push
+        env:
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
