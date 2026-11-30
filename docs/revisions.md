@@ -47,7 +47,7 @@
 ### Bug fixes
 1. The big string-append test now checks the final length; the old check (`js == js + ""`) was always true. (#112)
 2. The fast string append now fails loudly (`unreachable!`) instead of silently skipping, if its "x is still a string" assumption ever breaks. (#112)
-3. Nesting deeper than 1000 levels is a syntax error (exit 65) instead of a crash (exit 134). Counted: parentheses, unary `-`/`not`, `^`, calls, `{ }` bodies, `else if`, and each operator in a chain like `1 + 1 + ...`. (#53)
+3. Nesting deeper than 1000 levels is a syntax error (exit 65) instead of a crash (exit 134). Counted: parentheses, unary `-`/`not`, `^`, calls, element attribute lists, `{ }` bodies, `else if`, and each operator in a chain like `1 + 1 + ...`. (#53)
     ```
     ((((...1001 times...1))))   # Error: Too deeply nested (the limit is 1000 levels)
     ```

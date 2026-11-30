@@ -547,7 +547,12 @@ impl<'a> Parser<'a> {
 
         // Gets the element
         self.expect(TokenType::LeftParen, "Expected '(' after element keyword")?;
+        // An attribute value can itself be an element, so the attributes are a
+        // level too: without this, `script(src = script(src = ...))` never
+        // enters a body and would recurse without being counted.
+        self.enter()?;
         let attributes = self.attribute_list()?;
+        self.leave(1);
         self.expect(TokenType::RightParen, "Expected ')' after attributes")?;
 
         // box and image emit only their contents, and script/style have no
@@ -1151,7 +1156,7 @@ fn expr_depth(expr: &Expr<'_>) -> usize {
     }
 }
 
-// attributes are parsed outside the body; the body is one level deeper
+// the attribute list and the body are each one level deeper than the element
 fn element_depth(element: &Element<'_>) -> usize {
     let attributes = element
         .attributes
@@ -1159,7 +1164,7 @@ fn element_depth(element: &Element<'_>) -> usize {
         .map(|attribute| expr_depth(&attribute.value))
         .max()
         .unwrap_or(0);
-    attributes.max(1 + block_depth(&element.children))
+    1 + attributes.max(block_depth(&element.children))
 }
 
 fn block_depth(statements: &[TopLevel<'_>]) -> usize {
