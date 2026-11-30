@@ -1,0 +1,13 @@
+Token { token_type: Input, lexeme: "input", line: 1 }
+Token { token_type: Checkbox, lexeme: "checkbox", line: 1 }
+Token { token_type: Radio, lexeme: "radio", line: 1 }
+Token { token_type: Slider, lexeme: "slider", line: 1 }
+Token { token_type: Dropdown, lexeme: "dropdown", line: 1 }
+Token { token_type: Option, lexeme: "option", line: 1 }
+Token { token_type: Icon, lexeme: "icon", line: 1 }
+Token { token_type: List, lexeme: "list", line: 1 }
+Token { token_type: Item, lexeme: "item", line: 1 }
+Token { token_type: Grid, lexeme: "grid", line: 1 }
+Token { token_type: Row, lexeme: "row", line: 1 }
+Token { token_type: Column, lexeme: "column", line: 1 }
+Token { token_type: Eof, lexeme: "", line: 2 }

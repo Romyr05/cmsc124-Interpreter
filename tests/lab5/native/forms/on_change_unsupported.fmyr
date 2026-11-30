@@ -1,0 +1,1 @@
+div(on_change = "save()") { "x" }   # expect error: on_change is not supported on div.

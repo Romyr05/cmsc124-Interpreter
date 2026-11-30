@@ -1,0 +1,6 @@
+render(column(gap = 8) {
+  text() { "Form" }
+  input(name = "user")
+  checkbox(checked = true)
+  icon(name = "star", label = "Featured")
+}, title = "Native")                # expect nothing

@@ -230,7 +230,10 @@ pub struct Element<'a> {
 
 #[derive(Debug, Clone)]
 pub struct Attribute<'a> {
-    pub kind: TokenType,
+    // Canonical name from the component spec. Contextual option names such as
+    // `type` are resolved to their static spelling during parsing, so runtime
+    // diagnostics can still carry &'static str.
+    pub name: &'static str,
     pub value: Expr<'a>,
     // line of the attribute name, used for diagnostics that point at the attribute
     pub line: usize,

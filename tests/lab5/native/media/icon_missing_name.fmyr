@@ -1,0 +1,1 @@
+icon()   # expect error: icon requires a name attribute.

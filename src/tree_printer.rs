@@ -1,5 +1,5 @@
 use crate::ast::{Attribute, Element, Expr, FunctionDef, Value};
-use crate::keyword_list::{attribute_name, element_name};
+use crate::keyword_list::element_name;
 use crate::parser::TopLevel;
 
 pub fn print_expr(expr: &Expr<'_>) -> String {
@@ -53,11 +53,7 @@ fn print_function(def: &FunctionDef<'_>) -> String {
 }
 
 pub fn print_attribute(attr: &Attribute) -> String {
-    format!(
-        "({} {})",
-        attribute_name(attr.kind),
-        print_expr(&attr.value)
-    )
+    format!("({} {})", attr.name, print_expr(&attr.value))
 }
 
 // let x = 1 + 2  ->  (let x (+ 1.0 2.0)),  let x  ->  (let x),  const x = 1  ->  (const x 1.0)

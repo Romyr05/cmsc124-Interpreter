@@ -1,0 +1,1 @@
+grid(gap = -1) { text() { "A" } }   # expect runtime error: Invalid value '-1' for 'gap'.
