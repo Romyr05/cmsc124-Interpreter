@@ -1,8 +1,21 @@
 if (0) {
-  print("0 is truthy")   # expect: 0 is truthy
+  print("0 is truthy")
+} else {
+  print("0 is falsey")   # expect: 0 is falsey
+}
+if ("") {
+  print("empty string is truthy")
+} else {
+  print("empty string is falsey")   # expect: empty string is falsey
 }
 if (null) {
   print("null is truthy")
 } else {
-  print("null is falsey") # expect: null is falsey
+  print("null is falsey")   # expect: null is falsey
+}
+if (1) {
+  print("1 is truthy")   # expect: 1 is truthy
+}
+if ("hi") {
+  print("string is truthy")   # expect: string is truthy
 }
