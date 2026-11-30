@@ -1,0 +1,1 @@
+stylesheet() { "p{} </style><script>alert(1)</script>" }   # expect runtime error: Style body contains '</style>', which would end the style early.

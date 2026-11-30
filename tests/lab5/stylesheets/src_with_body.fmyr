@@ -1,0 +1,1 @@
+stylesheet(src = "assets/theme.css") { "extra {}" }   # expect error: stylesheet with src must have an empty body.

@@ -58,31 +58,78 @@ code --install-extension extensions/framyr-0.1.0.vsix
 | `and` / `or` / `not`          | Boolean operators                                         |
 | `true` / `false`              | Boolean literals                                          |
 | `null`                        | The absence of a value                                    |
-| element and attribute names   | See the two tables below                                  |
+| element and attribute names   | See the tables below                                      |
 
 `print`, `to_string`, `length`, and `type_of` are native functions, not keywords (see [Native functions](#native-functions)).
 
 #### Elements
 
-| Element  | Renders as                                                                   |
-| -------- | ---------------------------------------------------------------------------- |
-| `div`    | `<div>`, a container that wraps other components                             |
-| `text`   | `<h1>` heading                                                               |
-| `par`    | `<p>` paragraph                                                              |
-| `button` | `<button>`; `on_click` attaches a click handler                              |
-| `box`    | its contents only, no tag yet                                                |
-| `image`  | its contents only, no tag yet                                                |
-| `script` | JavaScript, written in the body or linked with `src`, placed at the end of `<body>` |
-| `style`  | CSS, written in the body or linked with `src`, placed in `<head>`            |
+| Element                | Renders as                                                                   |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `div`                  | `<div>`, a container that wraps other components                             |
+| `text`                 | `<h1>` heading                                                               |
+| `par`                  | `<p>` paragraph                                                              |
+| `button`               | `<button>`                                                                   |
+| `box`                  | `<div>` with a default `border:1px solid;`, which a `border` attribute overrides |
+| `image`                | its contents only, no tag yet                                                |
+| `input`                | `<input>`, `type="text"` by default; void                                    |
+| `checkbox`             | `<input type="checkbox">`; void                                              |
+| `radio`                | `<input type="radio">`; void                                                 |
+| `slider`               | `<input type="range">`; void                                                 |
+| `dropdown`             | `<select>`, normally holding `option` elements                               |
+| `option`               | `<option>`                                                                   |
+| `icon`                 | `<span class="icon icon-<name>">`; body optional                             |
+| `list`                 | `<ul>` with a default `overflow-y:auto;`, normally holding `item` elements   |
+| `item`                 | `<li>`                                                                       |
+| `grid`                 | `<div>` with a default `display:grid;`                                       |
+| `row`                  | `<div>` with a default `display:flex;flex-direction:row;`                    |
+| `column`               | `<div>` with a default `display:flex;flex-direction:column;`                 |
+| `script`               | JavaScript, written in the body or linked with `src`, placed at the end of `<body>` |
+| `style` / `stylesheet` | CSS, written in the body or linked with `src`, placed in `<head>`; two names for the same element |
+
+Void elements (`input`, `checkbox`, `radio`, `slider`) take no `{ ... }` body, `icon`'s body is optional, and every other element requires one.
 
 #### Attributes
 
-| Attribute  | Effect                                                                              |
-| ---------- | ----------------------------------------------------------------------------------- |
-| `color`    | CSS text color, computed from an expression in the enclosing scope                  |
-| `on_click` | inline JavaScript click handler, from a string or a script component                |
-| `src`      | on `script` and `style` only: a file whose text is inlined as the element's content |
-| `id`, `class`, `align`, `padding`, `margin`, `height`, `width`, `border` | reserved; parsed but ignored by the HTML generator |
+| Attribute                    | Effect                                                                              |
+| ---------------------------- | ----------------------------------------------------------------------------------- |
+| `id`, `class`                | HTML attribute; requires a string                                                   |
+| `color`                      | CSS `color`; requires a string such as `"blue"` or `"#336699"`                      |
+| `align`                      | CSS `text-align`: `start`, `center`, or `end`                                       |
+| `padding`, `height`, `width` | a number becomes pixels (`10` is `10px`); a string is raw CSS (`"1rem 2rem"`, `"50%"`) |
+| `margin`                     | like `padding`, but a negative number is allowed                                    |
+| `border`                     | a number `n` becomes `npx solid`; a string is raw CSS (`"1px dashed red"`)          |
+| `on_click`                   | inline JavaScript click handler (see [on_click](#on_click))                         |
+| `on_change`                  | inline JavaScript change handler on form controls (see [on_change](#on_change))     |
+| `src`                        | on `script`, `style`, and `stylesheet` only: a file inlined as the element's content |
+
+- Applies to: every element with a tag of its own, including `box` and the native components. `image` rejects attributes; `script`, `style`, and `stylesheet` accept only `src`
+- Evaluated in the enclosing scope before the body runs, at most once per element (`Duplicate attribute 'id'.`, exit 65)
+- Invalid values are runtime errors (exit 70): wrong types, empty strings, `NaN`/`inf`, and negative lengths where CSS doesn't allow them. String values are written as-is, not validated as CSS
+
+#### Component options
+
+Options are contextual: they're recognized only in attribute position on an element that accepts them, and are ordinary variable names everywhere else (`let name = "user"` then `input(name = name)` works). An option on the wrong element is a syntax error (exit 65), e.g. `checked is not supported on input.`
+
+| Option               | Used on                                                      | Value                                                                 |
+| -------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `type`               | `input`                                                      | string; defaults to `"text"`                                          |
+| `value`              | `input`, `checkbox`, `radio`, `slider`, `option`             | any value, written with the value printing rules                      |
+| `placeholder`        | `input`                                                      | string                                                                |
+| `name`               | `input`, `checkbox`, `radio`, `slider`, `dropdown`           | string                                                                |
+| `checked`            | `checkbox`, `radio`                                          | boolean; `true` emits a bare `checked`                                |
+| `disabled`           | `input`, `checkbox`, `radio`, `slider`, `dropdown`, `option` | boolean                                                               |
+| `required`           | `input`, `dropdown`                                          | boolean                                                               |
+| `readonly`           | `input`                                                      | boolean                                                               |
+| `multiple`           | `dropdown`                                                   | boolean                                                               |
+| `selected`           | `option`                                                     | boolean                                                               |
+| `min`, `max`, `step` | `slider`                                                     | text or number                                                        |
+| `columns`, `rows`    | `grid`                                                       | whole number, at least 1; emits `repeat(n, 1fr)`                      |
+| `gap`                | `grid`, `row`, `column`                                      | a number becomes pixels, or a raw CSS string                          |
+| `name`               | `icon`                                                       | string, required                                                      |
+| `label`              | `icon`                                                       | string; emits `role="img"` and `aria-label` instead of `aria-hidden`  |
+
+Boolean options require `true` or `false`; a wrong value is a runtime error (exit 70).
 
 ### Operators
 
@@ -186,7 +233,8 @@ block       -> "{" ( blockStmt | NEWLINE )* "}"
 blockStmt   -> element | ifStmt | whileStmt | letDecl | constDecl | funDecl
              | returnStmt | assignment | exprStmt
                                          # element: not in a function, script,
-                                         # or style body, or an if/while inside one
+                                         # style, or stylesheet body, or an
+                                         # if/while inside one
 
 letDecl     -> "let" IDENTIFIER ( "=" expression )?
 constDecl   -> "const" IDENTIFIER "=" expression
@@ -199,14 +247,23 @@ renderOption -> ("title" | "lang") "=" expression
 assignment  -> IDENTIFIER "=" expression
 exprStmt    -> expression
 
-element     -> ELEMENT "(" attributes? ")" "{" body "}"
-             | ( "script" | "style" ) "(" attributes ")"   # only when attributes include src
-ELEMENT     -> "button" | "box" | "text" | "image" | "div" | "par" | "script"
-             | "style"
+element     -> ELEMENT "(" attributes? ")" ( "{" body "}" )?
+             | ( "script" | "style" | "stylesheet" ) "(" attributes ")"
+                                         # only when attributes include src
+                                         # body: required except the void
+                                         # controls input, checkbox, radio,
+                                         # and slider (forbidden) and icon
+                                         # (optional)
+ELEMENT     -> "button" | "box" | "text" | "image" | "div" | "par" | "input"
+             | "checkbox" | "radio" | "slider" | "dropdown" | "option" | "icon"
+             | "list" | "item" | "grid" | "row" | "column" | "script" | "style"
+             | "stylesheet"
 attributes  -> attribute ( "," attribute )*
-attribute   -> ATTRIBUTE "=" expression
+attribute   -> ( ATTRIBUTE | IDENTIFIER ) "=" expression
 ATTRIBUTE   -> "id" | "class" | "align" | "padding" | "margin"
              | "height" | "width" | "color" | "border" | "on_click" | "src"
+                                         # IDENTIFIER options are accepted only
+                                         # on a component that declares them
 body        -> ( child | NEWLINE )*
 child       -> element | ifStmt | whileStmt | letDecl | constDecl | funDecl
              | assignment | exprStmt
@@ -254,7 +311,7 @@ primary     -> NUMBER | FLOAT | STRING | "true" | "false" | "null"
 - `print x` is a syntax error (a name followed by a stray value); `print()` parses and fails with a runtime arity error
 - `function NAME (` starts a declaration; `function (` starts a function expression
 - `return` outside a function is `Can't return from top-level code.`, and inside an element body (even one inside a function) is `Can't return from inside an element body.`, both syntax errors
-- Elements are not allowed in a function, script, or style body, or in an `if`/`while` inside one: e.g. `Elements are not allowed inside a function body` (exit 65)
+- Elements are not allowed in a function, script, style, or stylesheet body, or in an `if`/`while` inside one: e.g. `Elements are not allowed inside a function body` (exit 65)
 - `render` is allowed only at top level and at most once per file; anything else is a syntax error (exit 65)
 - After a syntax error, parsing synchronizes at a newline or an enclosing closing brace, reports every error, and runs nothing
 - Source nested more than 1000 levels is `Too deeply nested (the limit is 1000 levels)`, a syntax error (exit 65). See [Control flow and functions](#control-flow-and-functions) for what counts as a level
@@ -367,10 +424,10 @@ div() {
 
 ### Element rendering
 
-- `div`, `text`, `par`, and `button` generate `<div>`, `<h1>`, `<p>`, and `<button>`. `box` and `image` emit only their contents
+- Each element emits the tag listed under [Elements](#elements); `image` emits only its contents
 - Text content is HTML-escaped
-- Attribute expressions (`color`, `on_click`, `src`) run in the enclosing scope before the body runs, so they can't see the body's declarations
-- `color` is converted with the value printing rules, escaped, and emitted as CSS text color (`style="color:blue;"`). CSS interprets the value
+- Attribute expressions run in the enclosing scope before the body runs, so they can't see the body's declarations
+- `id` and `class` become HTML attributes; the styling attributes are collected into one `style` attribute (`style="color:blue;padding:10px;"`). Values are HTML-escaped, and CSS interprets them
 - A failing top-level element emits no partial HTML, though any `print` already executed inside it stays visible
 
 ### print
@@ -419,26 +476,26 @@ render(box() { text() { "Hello" } }, title = "Greeting", lang = "en")
 - Strings written in the body are raw JavaScript: backslashes reach the browser unchanged (`"console.log('a\nb')"`, `"let re = /\d+/"`) and no escape is rejected. Only `\"` becomes `"`. A string bound outside (`let js = "a\nb"`) was decoded where it was written
 - Body contents: `let`, assignment, `print`, `if`, and `while` are allowed; nested elements are a syntax error (exit 65). A component value used as a direct expression is a runtime error, since it would insert HTML into JavaScript
 - Only direct expression children contribute output; bare expressions inside `if`/`while` are discarded. To build conditional JavaScript, accumulate it in a string and expose that variable as the final expression
-- `src` links a file instead of a body (see [src](#src)). Other non-event attributes are parsed but ignored
+- `src` links a file instead of a body (see [src](#src)). `src` is the only attribute allowed here
 
-### style
+### style and stylesheet
 
-- Syntax: `style() { ... }`, anywhere an element is allowed. The body follows the same rules as a `script` body: raw strings (CSS escapes such as `\201C` are kept), values inserted unescaped and joined by newlines, nested elements rejected (`Elements are not allowed inside a style body`), component values a runtime error
+- Syntax: `style() { ... }` or `stylesheet() { ... }`, two names for the same element, anywhere an element is allowed. The body follows the same rules as a `script` body: raw strings (CSS escapes such as `\201C` are kept), values inserted unescaped and joined by newlines, nested elements rejected (`Elements are not allowed inside a style body`, or `stylesheet body`), component values a runtime error
 - Placement: every style is collected into `<head>`, so the browser applies it before drawing the page
 - A body containing `</style` (any letter case) is `Style body contains '</style>', which would end the style early.`, a runtime error (exit 70). CSS has no escape that works everywhere, so it's rejected rather than escaped
-- A style is a component value: `let theme = style() { "..." }` then using `theme` inside an element adds its CSS to `<head>`. Using it twice adds it twice
-- `on_click` is rejected on `style`
+- A style is a component value: `let theme = stylesheet() { "..." }` then using `theme` inside an element adds its CSS to `<head>`. Using it twice adds it twice
+- Only `src` is allowed as an attribute; event attributes are rejected
 
 ### src
 
-- Syntax: `script(src = expression)` or `style(src = expression)`. With `src`, the `{ }` may be left out or left empty. Without `src`, `{ }` is required (`Expected '{' to start style body`)
+- Syntax: `script(src = expression)`, `style(src = expression)`, or `stylesheet(src = expression)`. With `src`, the `{ }` may be left out or left empty. Without `src`, `{ }` is required (`Expected '{' to start style body`)
 - `src` with a non-empty body is a syntax error: `script with src must have an empty body.`
 - The expression must be a string path: `src must be a string.` (exit 70)
 - Paths are relative to the running `.fmyr` file's folder (the REPL uses the current folder). Absolute paths are used as given
 - The file is read and inlined when the element runs, so the page stays one self-contained file
 - An unreadable file is `Cannot read file 'assets/missing.css'.` (exit 70)
 - A linked script is escaped like an inline one. A linked style containing `</style` is `File 'x.css' contains '</style>', which cannot be inlined.` (exit 70)
-- `src` is allowed only on `script` and `style` (`src is only allowed on script and style, not div.`), once per element (`Duplicate attribute 'src'.`), both syntax errors
+- `src` is allowed only on `script`, `style`, and `stylesheet` (`src is only allowed on script, style, or stylesheet, not div.`), once per element (`Duplicate attribute 'src'.`), both syntax errors
 - A script component with `src` stores the file's JavaScript, so it can be an `on_click` handler: `let h = script(src = "handler.js")`
 - `tests/lab5/render/linked_assets.fmyr` writes:
 
@@ -448,7 +505,7 @@ render(box() { text() { "Hello" } }, title = "Greeting", lang = "en")
 
 ### on_click
 
-- Allowed on: `button`, `div`, `text`, and `par`. `box`, `image`, `script`, and `style` reject it, since they emit no tag to attach it to
+- Allowed on: every element with a tag of its own, including `box` and the native components. `image`, `script`, `style`, and `stylesheet` reject it, since they have no visible tag to attach it to
 - Value: a string, used as JavaScript source, or a script component, whose raw body is used. Anything else, including a Framyr function, is `on_click handler must be a string or a script component.` (exit 70)
 - Evaluated in the enclosing scope before the body, like `color`
 - A script component used as a handler is not also emitted as `<script>`; use it as a child too if you want both
@@ -470,6 +527,19 @@ render(div() {
 ```
 
 In the last one `helpers` is emitted as a `<script>` and the button calls `greet()`. Passing `helpers` itself as `on_click` would make the function declaration the handler, which does nothing useful.
+
+### on_change
+
+- Allowed on: `input`, `checkbox`, `radio`, `slider`, and `dropdown`. Other elements report `on_change is not supported on div.` (exit 65)
+- Value and output: the same rules as `on_click`, emitted as a double-quoted `onchange` attribute
+- A duplicate `on_change` on one element is a syntax error
+
+```
+input(name = "user", on_change = "saveUser(event.target.value)")
+dropdown(on_change = "applyFilter()") {
+  option(value = "all") { "All" }
+}
+```
 
 ### Errors during evaluation
 
@@ -610,7 +680,7 @@ Error at '=': Expected variable name after 'let'
 | tests/lab2 | Parser                                                                | sidecar | `--parse`    |
 | tests/lab3 | Evaluator                                                             | inline  | `--eval`     |
 | tests/lab4 | Context                                                               | inline  | none         |
-| tests/lab5 | Functions, control flow, render, script/style, linked files, components, interpolation | inline | none |
+| tests/lab5 | Functions, control flow, render, script/style/stylesheet, linked files, attributes, components, native components, events, interpolation | inline | none |
 
 - Parser recovery cases are in `tests/lab4/recovery/`. They contain several syntax errors each, to check synchronization and that earlier valid statements don't run
 - REPL persistence and recovery are demonstrated manually with the `.repl` inputs in `tests/lab4/manual/`; [Lab 4 demonstrations](tests/lab4/README.md) lists the expected results. They aren't asserted by CI:
@@ -736,6 +806,8 @@ This writes `examples/interactive.html` with `<html lang="en">`, a `<title>`, an
 <!DOCTYPE html><html lang="html"><head><title>Component values</title></head><body><div><h1>Components as values</h1><p>The card is bound once and passed to render.</p></div></body></html>
 ```
 
+[examples/native-components.fmyr](examples/native-components.fmyr) puts the form controls and layout components together in one rendered page.
+
 ## Design rationale
 
 **Statements run in order.** Framyr is imperative: a program reads top to bottom in the order it runs, and a `let` initializer is evaluated when the `let` runs.
@@ -760,12 +832,13 @@ This writes `examples/interactive.html` with `<html lang="en">`, a `<title>`, an
 
 - **REPL input is one line at a time** (#74). A nested element must be typed on a single line.
 - **Parse errors have no line numbers** (#75). They name the token but not where it is.
-- **Most attributes are ignored** (#99). Only `color`, `on_click`, and `src` affect output; `id`, `class`, and the layout attributes parse but do nothing.
-- **`box` and `image` emit no tag.** They output only their contents, and strings inside them aren't escaped yet (#87).
-- **Only `on_click`.** The other events are planned (#105). A handler must be a JavaScript string or script component, not a Framyr function, and inline handlers may be blocked by a strict Content Security Policy.
+- **`image` emits no tag.** It outputs only its contents and rejects attributes; image rendering is planned.
+- **Only `on_click` and `on_change`.** The other events are planned (#105). A handler must be a JavaScript string or script component, not a Framyr function, and inline handlers may be blocked by a strict Content Security Policy.
+- **`dropdown` and `list` don't check their children.** `option` and `item` give the intended HTML, but other children are written as-is.
+- **Layout options are minimal.** `row`, `column`, and `grid` expose `gap` and grid sizing but no flex alignment; use `class` with a stylesheet for the rest.
 - **Components are snapshots.** Reusing one doesn't re-run its body or see later changes to outer bindings; call a function that returns the element to get a fresh one.
 - **`render` is limited.** Top level only, once per file, not in the REPL, overwrites an existing `.html`, and supports only `title` and `lang`. The default `lang` is `html`, which isn't a valid language code (#103).
-- **Elements can't appear in function, script, or style bodies.** Return an element from a function instead.
+- **Elements can't appear in function, script, style, or stylesheet bodies.** Return an element from a function instead.
 - **`src` only inlines.** It never emits `<script src>` or `<link>`, so remote URLs aren't supported.
 - **Some function cycles are never freed.** A function made in an inner block and assigned to an outer variable keeps its scope until the process exits. Harmless for a single page build, but a long REPL session can grow.
 - **One numeric type.** All numbers are `f64`, so whole numbers are floating point too.
@@ -780,6 +853,8 @@ This writes `examples/interactive.html` with `<html lang="en">`, a `<title>`, an
 | Lab 4             | Mutable bindings, lexical body scopes, explicit printing, file execution, and scoped button colors. |
 | Lab 5             | `render(element, title = ..., lang = ...)` customizes the document wrapper and ends interpretation; `script() {}` embeds raw JavaScript; `style() {}` embeds CSS into `<head>`; `src` inlines linked `.js`/`.css` files; all scripts move to the end of `<body>`. |
 | Components        | Element literals are expressions; `let`/assignment can bind any component; component values are inserted raw as children; `render` accepts an element or component variable; script components retain raw JavaScript. |
-| Events            | `on_click = <string or script component>` emits an inline `onclick` handler on `button`, `div`, `text`, and `par`. |
+| Events            | `on_click = <string or script component>` emits an inline `onclick` handler on ordinary tag components; `on_change` does the same for form controls. |
 | Functions         | `function` declarations and expressions, calls with arity checks, `return`, lexical scope with closures that capture variables, a 1000-call depth limit, and natives `print`, `to_string`, `length`, `type_of` (`print` is now a native call, not a statement). |
 | Robustness        | String escapes `\" \\ \n \t \$` (raw inside `script`/`style`), a 1000-level nesting limit, `${name}` string interpolation, elements inside `if`/`while`, `const` declarations. |
+| Styling           | `id` and `class` emit HTML attributes; `align`, `padding`, `margin`, `height`, `width`, `border`, and `color` emit CSS; numbers become pixels for lengths. Added `stylesheet()` as an alias for `style()`. |
+| Native components | Added `input`, `checkbox`, `radio`, `slider`, `dropdown`, `option`, `icon`, `list`, `item`, `grid`, `row`, and `column`. `box` is now a `div` with a default border. Component options are contextual names rather than reserved keywords. |

@@ -1,9 +1,11 @@
 use crate::ast::{
     Attribute, Element, Expr, FunctionDef, RenderOption, RenderOptionKind, Value, can_be_component,
 };
+use crate::components::{BodyPolicy, body_policy, resolve_attribute};
 use crate::errors::ParseError;
 use crate::keyword_list::{
-    attribute_name, element_name, is_attribute_keyword, is_element_keyword, is_event_attribute,
+    attribute_name, element_name, is_attribute_keyword, is_element_keyword, is_event_name,
+    is_raw_text_element,
 };
 use crate::scanner::{StringPiece, decode_quotes_only, split_string};
 use crate::token_types::{Token, TokenType};
@@ -14,6 +16,7 @@ use std::rc::Rc;
 // was actually used.
 const SCRIPT_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a script body";
 const STYLE_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a style body";
+const STYLESHEET_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a stylesheet body";
 const FUNCTION_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a function body";
 
 // How deep the syntax tree may nest (#53). The evaluator, the code generator,
@@ -560,12 +563,34 @@ impl<'a> Parser<'a> {
         }
     }
 
+    // Parse `{ ... }` for an element body, restoring the surrounding body
+    // context even when a child fails. Script/style bodies keep raw strings and
+    // reject nested elements through control_elements_error.
+    fn parse_element_body(
+        &mut self,
+        kind: TokenType,
+        body_name: &'static str,
+        control_elements_error: Option<&'static str>,
+    ) -> Result<Vec<TopLevel<'static>>, ParseError<'a>> {
+        let outer = std::mem::replace(&mut self.in_element, true);
+        let outer_raw = std::mem::replace(&mut self.raw_strings, is_raw_text_element(kind));
+        let outer_control =
+            std::mem::replace(&mut self.control_elements_error, control_elements_error);
+        let children = self.control_body(body_name);
+        self.in_element = outer;
+        self.raw_strings = outer_raw;
+        self.control_elements_error = outer_control;
+        children
+    }
+
     fn element(&mut self) -> Result<Element<'static>, ParseError<'a>> {
         let kind = *self.peek();
         if !is_element_keyword(kind.token_type) {
             return Err(ParseError {
                 token: kind,
-                message: "Expected an element keyword (button, box, text, image, div, par, script, style)"
+                message: "Expected an element keyword (button, box, text, image, div, par, input, \
+                          checkbox, radio, slider, dropdown, icon, list, grid, row, column, \
+                          option, item, script, style, stylesheet)"
                     .to_string(),
             });
         }
@@ -577,44 +602,22 @@ impl<'a> Parser<'a> {
         // level too: without this, `script(src = script(src = ...))` never
         // enters a body and would recurse without being counted.
         self.enter()?;
-        let attributes = self.attribute_list()?;
+        let attributes = self.attribute_list(kind.token_type)?;
         self.leave(1);
         self.expect(TokenType::RightParen, "Expected ')' after attributes")?;
 
-        // box and image emit only their contents, and script/style have no
-        // visible tag of their own for an event handler to attach to.
-        if matches!(
-            kind.token_type,
-            TokenType::Box | TokenType::Image | TokenType::Script | TokenType::Style
-        ) && let Some(attribute) = attributes
-            .iter()
-            .find(|attribute| is_event_attribute(attribute.kind))
+        if kind.token_type == TokenType::Icon
+            && !attributes.iter().any(|attribute| attribute.name == "name")
         {
             return Err(ParseError {
                 token: kind,
-                message: format!(
-                    "{} is not supported on {} yet.",
-                    attribute_name(attribute.kind),
-                    element_name(kind.token_type)
-                ),
+                message: "icon requires a name attribute.".to_string(),
             });
         }
 
         // src links a file whose text replaces the body, so it only makes sense
-        // on the two raw-text elements.
-        let src = attributes
-            .iter()
-            .find(|attribute| attribute.kind == TokenType::Src);
-        if src.is_some() && !matches!(kind.token_type, TokenType::Script | TokenType::Style) {
-            return Err(ParseError {
-                token: kind,
-                message: format!(
-                    "src is only allowed on script and style, not {}.",
-                    element_name(kind.token_type)
-                ),
-            });
-        }
-        let has_src = src.is_some();
+        // on the raw-text elements.
+        let has_src = attributes.iter().any(|attribute| attribute.name == "src");
 
         // Script and style bodies are raw JavaScript/CSS source, not HTML:
         // statements and string expressions are allowed, but nested elements
@@ -623,31 +626,40 @@ impl<'a> Parser<'a> {
         let control_elements_error = match kind.token_type {
             TokenType::Script => Some(SCRIPT_BODY_ELEMENTS_ERROR),
             TokenType::Style => Some(STYLE_BODY_ELEMENTS_ERROR),
+            TokenType::Stylesheet => Some(STYLESHEET_BODY_ELEMENTS_ERROR),
             _ => None,
         };
         let body_name = match kind.token_type {
             TokenType::Script => "script",
             TokenType::Style => "style",
+            TokenType::Stylesheet => "stylesheet",
             _ => "element",
         };
         // A linking element needs no body: `script(src = "app.js")` is complete
         // without `{ }`. Without src the body is the content, so it is required.
         let children = if has_src && !self.is_type(TokenType::LeftBrace) {
             Vec::new()
+        } else if is_raw_text_element(kind.token_type) {
+            self.parse_element_body(kind.token_type, body_name, control_elements_error)?
         } else {
-            // an element body builds HTML, so `return` inside it is an error
-            let outer = std::mem::replace(&mut self.in_element, true);
-            let outer_raw = std::mem::replace(
-                &mut self.raw_strings,
-                matches!(kind.token_type, TokenType::Script | TokenType::Style),
-            );
-            let outer_control =
-                std::mem::replace(&mut self.control_elements_error, control_elements_error);
-            let children = self.control_body(body_name);
-            self.in_element = outer;
-            self.raw_strings = outer_raw;
-            self.control_elements_error = outer_control;
-            children?
+            match body_policy(kind.token_type) {
+                BodyPolicy::Forbidden => {
+                    if self.is_type(TokenType::LeftBrace) {
+                        return Err(ParseError {
+                            token: kind,
+                            message: format!(
+                                "{} does not take a body.",
+                                element_name(kind.token_type)
+                            ),
+                        });
+                    }
+                    Vec::new()
+                }
+                BodyPolicy::Optional if !self.is_type(TokenType::LeftBrace) => Vec::new(),
+                BodyPolicy::Optional | BodyPolicy::Required => {
+                    self.parse_element_body(kind.token_type, body_name, control_elements_error)?
+                }
+            }
         };
 
         // With src the file supplies the content, so a body would compete with
@@ -808,7 +820,10 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn attribute_list(&mut self) -> Result<Vec<Attribute<'static>>, ParseError<'a>> {
+    fn attribute_list(
+        &mut self,
+        element_kind: TokenType,
+    ) -> Result<Vec<Attribute<'static>>, ParseError<'a>> {
         let mut attributes = Vec::new();
 
         // Empty parens, e.g. div() { ... }, is valid: no attributes.
@@ -816,58 +831,91 @@ impl<'a> Parser<'a> {
             return Ok(attributes);
         }
 
-        Self::push_attribute(&mut attributes, self.attribute()?)?;
-        while self.consume_on_type(&[TokenType::Comma]) {
-            Self::push_attribute(&mut attributes, self.attribute()?)?;
+        loop {
+            let attribute = self.attribute(element_kind, &attributes)?;
+            attributes.push(attribute);
+            if !self.consume_on_type(&[TokenType::Comma]) {
+                break;
+            }
         }
 
         Ok(attributes)
     }
 
-    // Event attributes and src may appear at most once per element. Other
-    // attributes keep their existing behavior (for example, duplicate color
-    // declarations simply contribute two CSS declarations).
-    fn push_attribute(
-        attributes: &mut Vec<Attribute<'static>>,
-        attribute: Attribute<'static>,
-    ) -> Result<(), ParseError<'a>> {
-        if (is_event_attribute(attribute.kind) || attribute.kind == TokenType::Src)
-            && attributes
-                .iter()
-                .any(|existing| existing.kind == attribute.kind)
-        {
+    // One `name = expression`. Names are contextual: a reserved attribute
+    // keyword or any identifier is accepted here, then the component spec
+    // decides whether that name is meaningful for this element. Option names
+    // such as `value` therefore remain usable as ordinary variables elsewhere.
+    fn attribute(
+        &mut self,
+        element_kind: TokenType,
+        seen: &[Attribute<'static>],
+    ) -> Result<Attribute<'static>, ParseError<'a>> {
+        let name_token = *self.peek();
+        let candidate = if is_attribute_keyword(name_token.token_type) {
+            attribute_name(name_token.token_type)
+        } else if name_token.token_type == TokenType::Identifier {
+            name_token.lexeme
+        } else {
             return Err(ParseError {
-                token: Token::new(
-                    attribute.kind,
-                    attribute_name(attribute.kind),
-                    attribute.line,
-                ),
-                message: format!("Duplicate attribute '{}'.", attribute_name(attribute.kind)),
-            });
-        }
-        attributes.push(attribute);
-        Ok(())
-    }
-
-    fn attribute(&mut self) -> Result<Attribute<'static>, ParseError<'a>> {
-        let kind = *self.peek();
-        if !is_attribute_keyword(kind.token_type) {
-            return Err(ParseError {
-                token: kind,
+                token: name_token,
                 message: "Expected an attribute name (id, class, align, padding, margin, \
-                          height, width, color, border, on_click, src)"
+                          height, width, color, border, on_click, src, or a component option)"
                     .to_string(),
             });
+        };
+
+        // Every attribute may appear at most once per element. Two values for
+        // one property would otherwise make the generated HTML depend on which
+        // one the browser happens to apply last.
+        if seen.iter().any(|existing| existing.name == candidate) {
+            return Err(ParseError {
+                token: name_token,
+                message: format!("Duplicate attribute '{}'.", candidate),
+            });
         }
+
+        // src links a file whose text replaces the body, so it only makes sense
+        // on the raw-text elements.
+        if candidate == "src" && !is_raw_text_element(element_kind) {
+            return Err(ParseError {
+                token: name_token,
+                message: format!(
+                    "src is only allowed on script, style, or stylesheet, not {}.",
+                    element_name(element_kind)
+                ),
+            });
+        }
+
+        // A script/style body has no visible tag for an event handler.
+        if is_event_name(candidate) && is_raw_text_element(element_kind) {
+            return Err(ParseError {
+                token: name_token,
+                message: format!(
+                    "{} is not supported on {}.",
+                    candidate,
+                    element_name(element_kind)
+                ),
+            });
+        }
+
+        let name = resolve_attribute(element_kind, candidate).ok_or_else(|| ParseError {
+            token: name_token,
+            message: format!(
+                "{} is not supported on {}.",
+                candidate,
+                element_name(element_kind)
+            ),
+        })?;
         self.advance();
 
         self.expect(TokenType::Equal, "Expected '=' after attribute name")?;
         let value = self.expression()?; // Chaned to allow calculations for the GUI
 
         Ok(Attribute {
-            kind: kind.token_type,
+            name,
             value,
-            line: kind.line,
+            line: name_token.line,
         })
     }
 

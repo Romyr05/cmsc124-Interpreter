@@ -1,0 +1,1 @@
+stylesheet(on_click = "x") { "p {}" }   # expect error: on_click is not supported on stylesheet.
