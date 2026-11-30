@@ -10,14 +10,7 @@
 
 ## Overview
 
-<!-- DRAFT by Claude: rewrite in your own words (who is Framyr for, and how should writing it feel?) -->
-Framyr is a small imperative language for building web pages out of GUI
-components. Instead of writing HTML, CSS, and JavaScript as separate files, you
-nest components such as `div`, `text`, and `button`, bind them to variables,
-build them with functions and loops, and Framyr compiles the result into one
-self-contained HTML page. Statements run top to bottom, `let` creates mutable
-bindings, and components are ordinary values that can be stored, passed, and
-reused.
+Framyr is an imperative GUI DSL engine for building web pages, written in Rust. It's built for developers who'd otherwise split one page across separate HTML, CSS, and JavaScript files. Structure, style, and behavior live in one `.fmyr` file, and `render` compiles it into a single self-contained HTML page. Components such as `div`, `text`, and `button` are ordinary values: they can be stored in variables, passed to functions, and built in loops, so a card written once becomes ten cards built from your data. Statements run top to bottom, and `let` creates mutable bindings. Writing Framyr should feel like programming a page, not assembling one template.
 
 ## Host language and build
 
