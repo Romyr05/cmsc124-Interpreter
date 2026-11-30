@@ -59,3 +59,8 @@
 
 4. Bare text in an `if`/`while` body (`if (c) { "hi" }`) still adds nothing; wrap it in an element: `text() { "hi" }`.
 5. README grammar: `blockStmt` now lists `element`, with the function/script/style exception.
+
+### Constants
+1. `const name = value` makes a binding that can't be reassigned: `Cannot assign to constant 'x'.` (exit 70). The value is required. An inner `let` may still shadow it. (#32)
+2. README grammar: `constDecl` is listed in `statement`, `blockStmt`, and element-body `child`.
+

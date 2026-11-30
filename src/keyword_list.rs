@@ -4,6 +4,7 @@ use crate::token_types::TokenType;
 pub fn keywords_lookup(word: &str) -> TokenType {
     match word {
         "let" => TokenType::Initialize,
+        "const" => TokenType::Const,
         "function" => TokenType::Function,
         "return" => TokenType::Return,
         "render" => TokenType::Render,

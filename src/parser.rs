@@ -53,6 +53,8 @@ pub enum TopLevel<'a> {
         name: String,
         initializer: Option<Expr<'a>>,
         line: usize,
+        // const NAME = value (#32): the binding cannot be reassigned
+        constant: bool,
     },
     // function name(params) { body }: binds name in the current scope, like let
     Function(Rc<FunctionDef<'a>>),
@@ -635,6 +637,8 @@ impl<'a> Parser<'a> {
             self.while_statement()
         } else if self.consume_on_type(&[TokenType::Initialize]) {
             self.let_declaration()
+        } else if self.consume_on_type(&[TokenType::Const]) {
+            self.const_declaration()
         } else if self.is_at_function_declaration() {
             self.function_declaration()
         } else if self.consume_on_type(&[TokenType::Return]) {
@@ -740,6 +744,8 @@ impl<'a> Parser<'a> {
             TopLevel::Element(self.element()?)
         } else if self.consume_on_type(&[TokenType::Initialize]) {
             self.let_declaration()?
+        } else if self.consume_on_type(&[TokenType::Const]) {
+            self.const_declaration()?
         } else if self.is_at_function_declaration() {
             self.function_declaration()?
         } else if self.consume_on_type(&[TokenType::Return]) {
@@ -779,6 +785,24 @@ impl<'a> Parser<'a> {
             name: name.lexeme.to_string(),
             initializer,
             line: name.line,
+            constant: false,
+        })
+    }
+
+    // const NAME = expression   (the `const` was already consumed)
+    // Unlike let, the value is required: a constant can never get one later.
+    fn const_declaration(&mut self) -> Result<TopLevel<'static>, ParseError<'a>> {
+        let name = *self.expect(
+            TokenType::Identifier,
+            "Expected constant name after 'const'",
+        )?;
+        self.expect(TokenType::Equal, "Expected '=' after constant name")?;
+        let initializer = self.expression()?;
+        Ok(TopLevel::Let {
+            name: name.lexeme.to_string(),
+            initializer: Some(initializer),
+            line: name.line,
+            constant: true,
         })
     }
 
