@@ -67,10 +67,16 @@ pub fn render_element(
     env: &mut Environment,
     line: usize,
 ) -> Result<(), RuntimeError> {
-    let source = env
-        .source_path()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| RuntimeError::new(line, RuntimeErrorKind::RenderNeedsSourceFile))?;
+    // the playground keeps the page in memory, so it needs no source file
+    let source = if env.is_capturing() {
+        None
+    } else {
+        let path = env
+            .source_path()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| RuntimeError::new(line, RuntimeErrorKind::RenderNeedsSourceFile))?;
+        Some(path)
+    };
 
     let document = evaluate_options(options, env, line)?;
     let value = env.evaluate(component)?;
@@ -81,6 +87,11 @@ pub fn render_element(
         ));
     };
     let html = wrap_document(&markup, &document);
-    write_document(&html, &source, line)?;
+    match source {
+        Some(source) => {
+            write_document(&html, &source, line)?;
+        }
+        None => env.set_rendered_html(html),
+    }
     Ok(())
 }

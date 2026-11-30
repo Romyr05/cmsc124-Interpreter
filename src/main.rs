@@ -1,26 +1,12 @@
-mod ast;
-mod code_generator;
-mod components;
-mod environment;
-mod errors;
-mod evaluator;
-pub mod keyword_list;
-mod natives;
-mod parser;
-mod render;
-mod repl;
-mod runner;
-mod scanner;
-mod token_types;
-mod tree_printer;
-
-use crate::environment::Environment;
-use crate::errors::CliError;
-use crate::parser::Parser;
-use crate::runner::run_source;
-use crate::scanner::Tokenizer;
-use crate::token_types::TokenType;
-use crate::tree_printer::print_statement;
+// The interpreter lives in the library (lib.rs); this file is the CLI around it.
+use framyr::environment::Environment;
+use framyr::errors::CliError;
+use framyr::parser::Parser;
+use framyr::repl;
+use framyr::runner::run_source;
+use framyr::scanner::Tokenizer;
+use framyr::token_types::TokenType;
+use framyr::tree_printer::print_statement;
 use std::{fs, process::ExitCode};
 
 // Stack size of the interpreter thread. Every Framyr call uses several Rust

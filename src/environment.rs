@@ -96,6 +96,17 @@ pub struct Environment {
     // (#98). An element inside an if/while in a body is added to the last one.
     // Empty at top level, where an element prints its HTML as before.
     pub(crate) outputs: Vec<Markup>,
+    // Playground mode (lib.rs): print output and the rendered page are kept
+    // here instead of going to the terminal and a file. None in the CLI.
+    capture: Option<Capture>,
+}
+
+// What a captured run produced: every printed line, and the page render()
+// built, if it ran.
+#[derive(Default)]
+pub struct Capture {
+    pub output: String,
+    pub html: Option<String>,
 }
 
 impl Default for Environment {
@@ -105,6 +116,7 @@ impl Default for Environment {
             depth: 0,
             source_path: None,
             outputs: Vec::new(),
+            capture: None,
         }
     }
 }
@@ -136,6 +148,41 @@ impl Environment {
     // writing itself lives in render.rs.
     pub(crate) fn source_path(&self) -> Option<&Path> {
         self.source_path.as_deref()
+    }
+
+    // Playground mode: no source file, and output is captured, not printed.
+    pub fn capturing() -> Self {
+        Environment {
+            capture: Some(Capture::default()),
+            ..Environment::default()
+        }
+    }
+
+    pub(crate) fn is_capturing(&self) -> bool {
+        self.capture.is_some()
+    }
+
+    // The single place a line of program output goes: the terminal in the
+    // CLI, the capture buffer in the playground.
+    pub(crate) fn write_line(&mut self, text: &str) {
+        match &mut self.capture {
+            Some(capture) => {
+                capture.output.push_str(text);
+                capture.output.push('\n');
+            }
+            None => println!("{}", text),
+        }
+    }
+
+    // render() in playground mode keeps the page instead of writing a file.
+    pub(crate) fn set_rendered_html(&mut self, html: String) {
+        if let Some(capture) = &mut self.capture {
+            capture.html = Some(html);
+        }
+    }
+
+    pub fn take_capture(&mut self) -> Capture {
+        self.capture.take().unwrap_or_default()
     }
 
     // Run `work` with `scope` as the current scope, then switch back to the
@@ -201,7 +248,7 @@ impl Environment {
 
                 // print(5) shows 5, not 5 followed by null
                 if print_values && !is_silent_call(expr, &value) {
-                    println!("{}", stringify(&value));
+                    self.write_line(&stringify(&value));
                 }
             }
             // An element inside an element body's if/while adds its markup to
@@ -209,7 +256,8 @@ impl Environment {
             // its HTML is printed once the whole element is built.
             TopLevel::Element(element) => {
                 if self.outputs.is_empty() {
-                    println!("{}", generate(element, self)?);
+                    let html = generate(element, self)?;
+                    self.write_line(&html);
                 } else {
                     let markup = generate_fragment(element, self)?;
                     if let Some(out) = self.outputs.last_mut() {
@@ -347,7 +395,7 @@ impl Environment {
         self.depth += 1;
         let result = match callee {
             Value::Function(function) => self.call_function(&function, args),
-            Value::Native(native) => native.call(args, line),
+            Value::Native(native) => native.call(args, line, self),
             _ => unreachable!("checked above"),
         };
         self.depth -= 1;

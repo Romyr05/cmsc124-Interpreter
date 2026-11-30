@@ -2,6 +2,7 @@
 // outermost scope before user code runs, and they go through the same call
 // path as user functions, so the arity check applies to them too.
 use crate::ast::Value;
+use crate::environment::Environment;
 use crate::errors::{RuntimeError, RuntimeErrorKind};
 use crate::evaluator::stringify;
 
@@ -38,13 +39,19 @@ impl Native {
     }
 
     // Run the native. The caller has already checked the argument count, so
-    // `args` holds exactly arity() values.
-    pub fn call(self, args: Vec<Value>, line: usize) -> Result<Value, RuntimeError> {
+    // `args` holds exactly arity() values. `env` is where print's output goes.
+    pub fn call(
+        self,
+        args: Vec<Value>,
+        line: usize,
+        env: &mut Environment,
+    ) -> Result<Value, RuntimeError> {
         let arg = &args[0];
         match self {
-            // print writes to the terminal, never into HTML, and gives null
+            // print writes to the terminal (or the playground's output), never
+            // into HTML, and gives null
             Native::Print => {
-                println!("{}", stringify(arg));
+                env.write_line(&stringify(arg));
                 Ok(Value::Nil)
             }
             // the same text print would show

@@ -192,7 +192,7 @@ impl fmt::Display for RuntimeErrorKind {
     }
 }
 
-pub(crate) enum CliError {
+pub enum CliError {
     Io(io::Error),
     Usage(String),
     Compile(String),
@@ -200,7 +200,7 @@ pub(crate) enum CliError {
 }
 
 impl CliError {
-    pub(crate) fn exit_code(&self) -> u8 {
+    pub fn exit_code(&self) -> u8 {
         match self {
             CliError::Io(_) => 74,
             CliError::Usage(_) => 64,
