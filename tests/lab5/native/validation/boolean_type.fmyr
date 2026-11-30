@@ -1,0 +1,1 @@
+checkbox(checked = "yes")   # expect runtime error: checked must be true or false.

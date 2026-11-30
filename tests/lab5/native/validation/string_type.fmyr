@@ -1,0 +1,1 @@
+input(type = 5)   # expect runtime error: type must be a string.

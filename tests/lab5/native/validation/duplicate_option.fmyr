@@ -1,0 +1,1 @@
+input(name = "a", name = "b")   # expect error: Duplicate attribute 'name'.

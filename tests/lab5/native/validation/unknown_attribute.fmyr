@@ -1,0 +1,1 @@
+input(foo = 1)   # expect error: foo is not supported on input.

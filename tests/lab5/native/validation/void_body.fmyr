@@ -1,0 +1,1 @@
+input() { "x" }   # expect error: input does not take a body.
