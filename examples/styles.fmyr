@@ -1,0 +1,23 @@
+# Styling without a separate CSS file: attributes become CSS, and a
+# stylesheet component collects rules into <head>.
+
+let theme = stylesheet() {
+  ".chip:hover { border-color: #2f607d; }"
+}
+
+render(div(id = "page", padding = 24) {
+  theme
+  text(color = "#001820") { "Styled components" }
+  par(color = "#5b6d72") {
+    "id, class, spacing, and borders are attributes on the element."
+  }
+
+  row(gap = 12) {
+    box(class = "chip", padding = 8) {
+      par(color = "#2f607d") { "box" }
+    }
+    div(class = "chip", padding = 8, border = "1px dashed #5088a8") {
+      par(color = "#a0453c") { "border" }
+    }
+  }
+}, title = "Styling showcase", lang = "en")
