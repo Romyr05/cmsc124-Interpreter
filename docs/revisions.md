@@ -44,6 +44,9 @@
 12. Updated six Lab 4 tests for `print` being a native.
 13. Added 33 function tests, `examples/functions.fmyr`, and README updates.
 
+### Error kinds
+1. Runtime errors are an enum (`RuntimeErrorKind`) instead of free text. Each message is written once; every message is unchanged. Parse errors are not changed. (#107)
+
 ### Elements in if/while
 1. Elements are allowed inside `if`/`while` bodies. Inside an element body they join that element's HTML, in source order. (#98)
     ```

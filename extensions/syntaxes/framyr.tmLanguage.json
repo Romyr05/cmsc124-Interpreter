@@ -1,0 +1,105 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Framyr",
+  "scopeName": "source.framyr",
+  "fileTypes": ["fmyr"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#function-declaration" },
+    { "include": "#keywords" },
+    { "include": "#elements" },
+    { "include": "#attributes" },
+    { "include": "#natives" },
+    { "include": "#function-calls" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.framyr",
+          "begin": "#\\*",
+          "end": "\\*#"
+        },
+        {
+          "name": "comment.line.number-sign.framyr",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.framyr",
+      "begin": "\"",
+      "end": "\""
+    },
+    "numbers": {
+      "name": "constant.numeric.framyr",
+      "match": "\\b\\d+(\\.\\d+)?\\b"
+    },
+    "function-declaration": {
+      "match": "\\b(function)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "storage.type.function.framyr" },
+        "2": { "name": "entity.name.function.framyr" }
+      }
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.framyr",
+          "match": "\\b(if|else|while|return)\\b"
+        },
+        {
+          "name": "storage.type.framyr",
+          "match": "\\b(let|function)\\b"
+        },
+        {
+          "name": "keyword.other.render.framyr",
+          "match": "\\brender\\b"
+        },
+        {
+          "name": "constant.language.framyr",
+          "match": "\\b(true|false|null)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.framyr",
+          "match": "\\b(and|or|not)\\b"
+        }
+      ]
+    },
+    "elements": {
+      "name": "entity.name.tag.framyr",
+      "match": "\\b(div|text|par|button|box|image|script|style)\\b"
+    },
+    "attributes": {
+      "name": "entity.other.attribute-name.framyr",
+      "match": "\\b(id|class|align|padding|margin|height|width|color|border|on_click|src|title|lang)\\b(?=\\s*=(?!=))"
+    },
+    "natives": {
+      "name": "support.function.builtin.framyr",
+      "match": "\\b(print|to_string|length|type_of)\\b(?=\\s*\\()"
+    },
+    "function-calls": {
+      "name": "entity.name.function.call.framyr",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.comparison.framyr",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.assignment.framyr",
+          "match": "="
+        },
+        {
+          "name": "keyword.operator.arithmetic.framyr",
+          "match": "[-+*/^]"
+        }
+      ]
+    }
+  }
+}
