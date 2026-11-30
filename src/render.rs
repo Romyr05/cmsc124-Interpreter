@@ -4,7 +4,7 @@
 use crate::ast::{Expr, RenderOption, RenderOptionKind};
 use crate::code_generator::{DocumentOptions, wrap_document};
 use crate::environment::Environment;
-use crate::errors::RuntimeError;
+use crate::errors::{RuntimeError, RuntimeErrorKind};
 use crate::evaluator::stringify;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,10 @@ fn write_document(html: &str, source: &Path, line: usize) -> Result<PathBuf, Run
     fs::write(&path, html).map_err(|error| {
         RuntimeError::new(
             line,
-            format!("Failed to write '{}': {}", path.display(), error),
+            RuntimeErrorKind::RenderWriteFailed {
+                path: path.display().to_string(),
+                reason: error.to_string(),
+            },
         )
     })?;
     eprintln!("Rendered {}", path.display());
@@ -41,7 +44,7 @@ fn evaluate_options(
         if value.is_markup() {
             return Err(RuntimeError::new(
                 option.value.line().unwrap_or(line),
-                format!("{} expects text, not a component.", option.kind.name()),
+                RuntimeErrorKind::RenderOptionNotText(option.kind.name()),
             ));
         }
         let value = stringify(&value);
@@ -67,14 +70,14 @@ pub fn render_element(
     let source = env
         .source_path()
         .map(Path::to_path_buf)
-        .ok_or_else(|| RuntimeError::new(line, "render() requires running a .fmyr file."))?;
+        .ok_or_else(|| RuntimeError::new(line, RuntimeErrorKind::RenderNeedsSourceFile))?;
 
     let document = evaluate_options(options, env, line)?;
     let value = env.evaluate(component)?;
     let Ok(markup) = value.into_markup() else {
         return Err(RuntimeError::new(
             line,
-            "render() expects an element or a component value.",
+            RuntimeErrorKind::RenderExpectsComponent,
         ));
     };
     let html = wrap_document(&markup, &document);

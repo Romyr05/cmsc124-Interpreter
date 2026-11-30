@@ -2,7 +2,7 @@
 // Post-order traversal: each node evaluates its children before itself.
 use crate::ast::{Expr, Value};
 use crate::environment::Environment;
-use crate::errors::RuntimeError;
+use crate::errors::{RuntimeError, RuntimeErrorKind};
 use crate::token_types::{Token, TokenType};
 
 // Expression evaluation is an extension of the environment: it reads bindings
@@ -37,11 +37,11 @@ impl Environment {
                 // declared with `let x` but never given a value
                 Some(None) => Err(RuntimeError::new(
                     *line,
-                    format!("Variable '{}' used before assignment.", name),
+                    RuntimeErrorKind::UsedBeforeAssignment(name.clone()),
                 )),
                 None => Err(RuntimeError::new(
                     *line,
-                    format!("Undefined variable '{}'.", name),
+                    RuntimeErrorKind::UndefinedVariable(name.clone()),
                 )),
             },
             // Element literals are values. A script stores its raw JavaScript
@@ -87,12 +87,15 @@ impl Environment {
                 Value::Number(n) => Ok(Value::Number(-n)),
                 _ => Err(RuntimeError::new(
                     operator.line,
-                    "Operand must be a number.",
+                    RuntimeErrorKind::OperandMustBeNumber,
                 )),
             },
             // logical not -> any value has a truthiness, so this never errors
             TokenType::Not => Ok(Value::Bool(!is_truthy(&right))),
-            _ => Err(RuntimeError::new(operator.line, "Unknown unary operator.")),
+            _ => Err(RuntimeError::new(
+                operator.line,
+                RuntimeErrorKind::UnknownUnaryOperator,
+            )),
         }
     }
 
@@ -141,7 +144,7 @@ impl Environment {
                 (Value::Str(a), Value::Str(b)) => Ok(Value::Str(format!("{}{}", a, b))),
                 _ => Err(RuntimeError::new(
                     operator.line,
-                    "Operands must be two numbers or two strings.",
+                    RuntimeErrorKind::OperandsMustBeNumbersOrStrings,
                 )),
             },
 
@@ -188,7 +191,7 @@ impl Environment {
 
             _ => Err(RuntimeError::new(
                 operator.line,
-                "Operator not supported yet.",
+                RuntimeErrorKind::UnsupportedOperator,
             )),
         }
     }
@@ -225,7 +228,7 @@ fn number_operands(
         (Value::Number(a), Value::Number(b)) => Ok((*a, *b)),
         _ => Err(RuntimeError::new(
             operator.line,
-            "Operands must be numbers.",
+            RuntimeErrorKind::OperandsMustBeNumbers,
         )),
     }
 }
