@@ -145,7 +145,7 @@ expression operator.
 | Kind | Syntax | Produces |
 |---|---|---|
 | number | e.g. `42`, `3.14` | Numeric value (int or float, `Token::Number`) |
-| string | double-quoted, e.g. `"hello"`; literal newlines allowed, escapes not decoded | String value |
+| string | double-quoted, e.g. `"hello"`; literal newlines allowed; escapes `\"` `\\` `\n` `\t` are decoded, any other escape is a syntax error (exit 65). Inside a `script`/`style` body, strings stay raw (see script) | String value |
 | boolean | `true`, `false` | Boolean value (`Token::Boolean`) |
 | null | `null` | Absence-of-value / null reference (`Token::Null`) |
 
@@ -489,14 +489,19 @@ pass it to `render`.
   that variable as the final expression.
 - `src` links a JavaScript file instead of writing it in the body; see
   [src](#src). Other non-event attributes are parsed but ignored.
-- Strings keep the normal literal rules: no escape decoding, and literal newlines
-  are allowed. Use single quotes for JavaScript string literals. A literal
+- Strings written inside the body are raw JavaScript (#59): backslashes reach the
+  browser unchanged, so `"console.log('a\nb')"` and `"let re = /\d+/"` work as
+  typed, and no escape is rejected. Only `\"` becomes `"`, because a Framyr string
+  can't hold a `"` any other way (single quotes work too). Literal newlines are
+  allowed. The raw rule is for strings written in the body only: a string bound
+  outside (`let js = "a\nb"`) was decoded where it was written. A literal
   `</script>` in the JavaScript closes the HTML tag early; it is not escaped.
 
 ### style
 
 - Syntax: `style() { ... }`, usable anywhere an element is allowed. The body is
-  raw CSS, with the same rules as a `script` body: expression values are inserted
+  raw CSS, with the same rules as a `script` body: strings written in it stay raw
+  (CSS escapes such as `\201C` are kept), expression values are inserted
   without escaping and separated by newlines, nested elements are a parse error
   (`Elements are not allowed inside a style body`), and a component value used
   as a direct expression is a runtime error.
@@ -731,6 +736,7 @@ The scope tests provide concrete traces:
 - `return expression` ends the call with that value, from any depth of `if`/`while` inside the body. A bare `return`, or a body that ends without one, gives `null`.
 - Bare expressions inside a function body are evaluated but not echoed, even under `--eval`.
 - Call depth: more than 1000 nested calls is a runtime error: `Stack overflow.` (exit 70). The REPL keeps working afterwards. The interpreter runs on a thread with a 256 MB stack, so this limit is reached before the Rust stack runs out, also in debug builds.
+- Nesting depth: source that nests more than 1000 levels is a syntax error (exit 65): `Too deeply nested (the limit is 1000 levels)`. A level is a parenthesis, a unary `-` or `not`, a `^`, a call `f(...)`, an element's attribute list `div(...)` (an attribute value can itself be an element), a `{ }` body, an `else if`, or one more operator in a chain (`1 + 1 + ...` with 1001 operators is too deep, because each `+` makes the tree one level deeper). Levels add up along the tree: a chain, a `^`, or a call counts from the depth of its left side, so 600 parentheses under 600 `+` operators is 1200 levels and is rejected even though each part alone is under the limit. The count can run slightly above the tree's real depth (never below it), for a deeply nested operand at the end of a very long chain. Without this limit, deep nesting overflowed the Rust stack and aborted the process (#53).
 - Function values: `==` is true only for the same function value, so two counters from one factory are not equal. Used as page text, a function shows as `<fn name>`.
 
 ## Native functions
@@ -919,7 +925,6 @@ would each need a larger evaluation model, so they remain future work.
 
 - REPL submissions must be complete on one line (#74).
 - Parser diagnostics currently lack line numbers (#75).
-- String escapes are not decoded; literal newlines in strings are supported (#59).
 - Only `color` affects element styling; `on_click` emits a behavior attribute;
   the other parsed attributes are ignored.
 - `box` and `image` currently emit only their contents. Additional components,

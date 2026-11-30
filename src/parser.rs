@@ -5,6 +5,7 @@ use crate::errors::ParseError;
 use crate::keyword_list::{
     attribute_name, element_name, is_attribute_keyword, is_element_keyword, is_event_attribute,
 };
+use crate::scanner::{decode_escapes, decode_quotes_only};
 use crate::token_types::{Token, TokenType};
 use std::rc::Rc;
 
@@ -14,6 +15,14 @@ use std::rc::Rc;
 const SCRIPT_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a script body";
 const STYLE_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a style body";
 const FUNCTION_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a function body";
+
+// How deep the syntax tree may nest (#53). The evaluator, the code generator,
+// and Rust freeing the tree all walk it recursively, one stack frame per level,
+// and running out of stack aborts the process with no catchable error. Past
+// this limit, parsing stops with a normal syntax error (exit 65) instead.
+// Same number as the call depth limit, so there is one limit to remember.
+const MAX_NESTING: usize = 1000;
+const NESTING_ERROR: &str = "Too deeply nested (the limit is 1000 levels)";
 
 // Recursive Descent Parser
 //
@@ -36,6 +45,11 @@ pub struct Parser<'a> {
     // while bodies), but not in an element body, even one inside a function
     in_function: bool,
     in_element: bool,
+    // inside a script or style body: strings there are JavaScript or CSS and
+    // keep their backslashes (see decode_quotes_only)
+    raw_strings: bool,
+    // how many nesting levels the parser is inside right now (see MAX_NESTING)
+    nesting: usize,
     // whether an if/while body here may hold elements (#98): None means yes
     // (top level, or an element body, where they add to that element's HTML);
     // Some(message) means no, inside a script, style, or function body.
@@ -100,6 +114,8 @@ impl<'a> Parser<'a> {
             seen_render: false,
             in_function: false,
             in_element: false,
+            raw_strings: false,
+            nesting: 0,
             control_elements_error: None,
         }
     }
@@ -166,6 +182,43 @@ impl<'a> Parser<'a> {
         }
     }
 
+    // One level deeper: a parenthesis, a unary operator, one more operator in
+    // a chain like 1 + 1 + 1 (each one adds a level to the tree), a call, a
+    // body. Every enter() is paired with a leave(). An error can return before
+    // its leave(), so the error recovery points put `nesting` back.
+    fn enter(&mut self) -> Result<(), ParseError<'a>> {
+        if self.nesting >= MAX_NESTING {
+            return Err(ParseError {
+                token: *self.peek(),
+                message: NESTING_ERROR.to_string(),
+            });
+        }
+        self.nesting += 1;
+        Ok(())
+    }
+
+    fn leave(&mut self, levels: usize) {
+        self.nesting -= levels;
+    }
+
+    // Start counting a chain, a ^, or a call from the depth its left side
+    // already has. The left side (in `(A) + 1 + 1`, the `(A)`) is parsed before
+    // the parser knows it will sit at the bottom of a chain, so the levels it
+    // used were already left again; without this, chains stacked on top of
+    // each other could build a tree far deeper than MAX_NESTING. Returns how
+    // many levels were entered, for the matching leave().
+    fn enter_with_left(&mut self, left: &Expr<'static>) -> Result<usize, ParseError<'a>> {
+        let levels = expr_depth(left) + 1;
+        if self.nesting + levels > MAX_NESTING {
+            return Err(ParseError {
+                token: *self.peek(),
+                message: NESTING_ERROR.to_string(),
+            });
+        }
+        self.nesting += levels;
+        Ok(levels)
+    }
+
     // ---------- grammar rules ----------
     // Every rule returns Expr<'static>: the AST borrows nothing from the
     // source text, because operator tokens are copied with to_static_operator.
@@ -181,7 +234,14 @@ impl<'a> Parser<'a> {
     fn logic_and(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.logic_not()?;
 
+        let mut levels = 0;
         while self.consume_on_type(&[TokenType::LogicAnd]) {
+            if levels == 0 {
+                levels = self.enter_with_left(&node)?;
+            } else {
+                self.enter()?;
+                levels += 1;
+            }
             let operator = self.previous().to_static_operator();
             self.skip_newlines();
             let right = self.logic_not()?;
@@ -191,13 +251,21 @@ impl<'a> Parser<'a> {
                 right: Box::new(right),
             };
         }
+        self.leave(levels);
         Ok(node)
     }
 
     fn logic_or(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.logic_and()?;
 
+        let mut levels = 0;
         while self.consume_on_type(&[TokenType::LogicOr]) {
+            if levels == 0 {
+                levels = self.enter_with_left(&node)?;
+            } else {
+                self.enter()?;
+                levels += 1;
+            }
             let operator = self.previous().to_static_operator();
             self.skip_newlines();
             let right = self.logic_and()?;
@@ -207,6 +275,7 @@ impl<'a> Parser<'a> {
                 right: Box::new(right),
             };
         }
+        self.leave(levels);
         Ok(node)
     }
 
@@ -215,7 +284,9 @@ impl<'a> Parser<'a> {
         match self.peek().token_type {
             TokenType::Not => {
                 let operator = self.advance().to_static_operator();
+                self.enter()?;
                 let right = self.logic_not()?;
+                self.leave(1);
                 Ok(Expr::Unary {
                     operator,
                     right: Box::new(right),
@@ -227,6 +298,7 @@ impl<'a> Parser<'a> {
 
     fn comparisons(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.term()?;
+        let mut levels = 0;
         while self.consume_on_type(&[
             TokenType::Equality,
             TokenType::NotEqual,
@@ -235,6 +307,12 @@ impl<'a> Parser<'a> {
             TokenType::Greater,
             TokenType::GreaterEqual,
         ]) {
+            if levels == 0 {
+                levels = self.enter_with_left(&node)?;
+            } else {
+                self.enter()?;
+                levels += 1;
+            }
             let operator = self.previous().to_static_operator();
             self.skip_newlines();
             let right = self.term()?;
@@ -244,6 +322,7 @@ impl<'a> Parser<'a> {
                 right: Box::new(right),
             };
         }
+        self.leave(levels);
         Ok(node)
     }
 
@@ -251,7 +330,14 @@ impl<'a> Parser<'a> {
     fn term(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.factor()?;
 
+        let mut levels = 0;
         while self.consume_on_type(&[TokenType::Minus, TokenType::Plus]) {
+            if levels == 0 {
+                levels = self.enter_with_left(&node)?;
+            } else {
+                self.enter()?;
+                levels += 1;
+            }
             let operator = self.previous().to_static_operator();
             self.skip_newlines();
             let right = self.factor()?;
@@ -261,6 +347,7 @@ impl<'a> Parser<'a> {
                 right: Box::new(right),
             };
         }
+        self.leave(levels);
         Ok(node)
     }
 
@@ -268,7 +355,14 @@ impl<'a> Parser<'a> {
     fn factor(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.unary()?;
 
+        let mut levels = 0;
         while self.consume_on_type(&[TokenType::Star, TokenType::Slash]) {
+            if levels == 0 {
+                levels = self.enter_with_left(&node)?;
+            } else {
+                self.enter()?;
+                levels += 1;
+            }
             let operator = self.previous().to_static_operator();
             self.skip_newlines();
             let right = self.unary()?;
@@ -278,6 +372,7 @@ impl<'a> Parser<'a> {
                 right: Box::new(right),
             };
         }
+        self.leave(levels);
         Ok(node)
     }
 
@@ -286,7 +381,9 @@ impl<'a> Parser<'a> {
         match self.peek().token_type {
             TokenType::Minus => {
                 let operator = self.advance().to_static_operator();
+                self.enter()?;
                 let right = self.unary()?;
+                self.leave(1);
                 Ok(Expr::Unary {
                     operator,
                     right: (Box::new(right)),
@@ -304,7 +401,9 @@ impl<'a> Parser<'a> {
             TokenType::Caret => {
                 let operator = self.advance().to_static_operator();
                 self.skip_newlines();
+                let levels = self.enter_with_left(&node)?;
                 let right = self.unary()?;
+                self.leave(levels);
                 Ok(Expr::Binary {
                     left: Box::new(node),
                     operator,
@@ -319,7 +418,14 @@ impl<'a> Parser<'a> {
     // A call is a postfix operator, so f(1), make()() and (g)(1) all parse.
     fn call(&mut self) -> Result<Expr<'static>, ParseError<'a>> {
         let mut node = self.primary()?;
+        let mut levels = 0;
         while self.is_type(TokenType::LeftParen) {
+            if levels == 0 {
+                levels = self.enter_with_left(&node)?;
+            } else {
+                self.enter()?;
+                levels += 1;
+            }
             let paren = *self.advance();
             let mut arguments = Vec::new();
             if !self.is_type(TokenType::RightParen) {
@@ -337,6 +443,7 @@ impl<'a> Parser<'a> {
                 line: paren.line,
             };
         }
+        self.leave(levels);
         Ok(node)
     }
 
@@ -374,8 +481,18 @@ impl<'a> Parser<'a> {
             }
 
             TokenType::String => {
-                let raw = self.advance().lexeme;
-                let s = raw.trim_matches('"').to_string();
+                // the lexeme is the raw text between the quotes; decode \n, \" ...
+                // except inside a script or style body, where it stays JS/CSS
+                let token = *self.advance();
+                let s = if self.raw_strings {
+                    decode_quotes_only(token.lexeme)
+                } else {
+                    decode_escapes(token.lexeme).map_err(|ch| ParseError {
+                        token,
+                        // escape_debug shows a line break as \n
+                        message: format!("Invalid escape sequence: \\{}", ch.escape_debug()),
+                    })?
+                };
                 Ok(Expr::Literal {
                     value: Value::Str(s),
                 })
@@ -408,7 +525,9 @@ impl<'a> Parser<'a> {
 
             TokenType::LeftParen => {
                 self.advance();
+                self.enter()?;
                 let inner = self.expression()?;
+                self.leave(1);
                 self.expect(TokenType::RightParen, "Expected ')' after expression")?;
                 Ok(Expr::Grouping {
                     expression: Box::new(inner),
@@ -435,7 +554,12 @@ impl<'a> Parser<'a> {
 
         // Gets the element
         self.expect(TokenType::LeftParen, "Expected '(' after element keyword")?;
+        // An attribute value can itself be an element, so the attributes are a
+        // level too: without this, `script(src = script(src = ...))` never
+        // enters a body and would recurse without being counted.
+        self.enter()?;
         let attributes = self.attribute_list()?;
+        self.leave(1);
         self.expect(TokenType::RightParen, "Expected ')' after attributes")?;
 
         // box and image emit only their contents, and script/style have no
@@ -494,10 +618,15 @@ impl<'a> Parser<'a> {
         } else {
             // an element body builds HTML, so `return` inside it is an error
             let outer = std::mem::replace(&mut self.in_element, true);
+            let outer_raw = std::mem::replace(
+                &mut self.raw_strings,
+                matches!(kind.token_type, TokenType::Script | TokenType::Style),
+            );
             let outer_control =
                 std::mem::replace(&mut self.control_elements_error, control_elements_error);
             let children = self.control_body(body_name);
             self.in_element = outer;
+            self.raw_strings = outer_raw;
             self.control_elements_error = outer_control;
             children?
         };
@@ -534,6 +663,9 @@ impl<'a> Parser<'a> {
         what: &str,
         elements_error: &str,
     ) -> Result<Vec<TopLevel<'static>>, ParseError<'a>> {
+        // checked before the '{' is consumed, so error recovery skips this
+        // whole body, braces included
+        self.enter()?;
         self.expect(
             TokenType::LeftBrace,
             &format!("Expected '{{' to start {} body", what),
@@ -543,14 +675,18 @@ impl<'a> Parser<'a> {
             if self.consume_on_type(&[TokenType::Newline]) {
                 continue;
             }
+            let nesting = self.nesting;
             match self.body_child(allow_elements, elements_error) {
                 Ok(child) => children.push(child),
                 Err(err) => {
+                    // the failed child may have skipped its leave() calls
+                    self.nesting = nesting;
                     self.errors.push(err);
                     self.synchronize_body();
                 }
             }
         }
+        self.leave(1);
         self.expect(
             TokenType::RightBrace,
             &format!("Expected '}}' to close {} body", what),
@@ -577,8 +713,11 @@ impl<'a> Parser<'a> {
         let then_branch = self.control_body("if")?;
         let else_branch = if self.consume_on_type(&[TokenType::Else]) {
             if self.consume_on_type(&[TokenType::If]) {
-                // else if: an else whose body is another if
-                Some(vec![self.if_statement()?])
+                // else if: an else whose body is another if, one level deeper
+                self.enter()?;
+                let else_if = self.if_statement()?;
+                self.leave(1);
+                Some(vec![else_if])
             } else {
                 Some(self.control_body("else")?)
             }
@@ -725,6 +864,8 @@ impl<'a> Parser<'a> {
             match self.parse_top_level() {
                 Ok(item) => items.push(item),
                 Err(err) => {
+                    // a failed statement may have skipped its leave() calls
+                    self.nesting = 0;
                     self.errors.push(err);
                     self.synchronize();
                 }
@@ -1043,5 +1184,70 @@ impl<'a> Parser<'a> {
             }
             self.advance();
         }
+    }
+}
+
+// How many nesting levels (the ones enter() counts) the deepest path inside an
+// expression or statement uses. Every part of the tree was already checked
+// against MAX_NESTING when it was built, so this recursion is never deeper
+// than the limit.
+fn expr_depth(expr: &Expr<'_>) -> usize {
+    match expr {
+        Expr::Literal { .. } | Expr::Variable { .. } => 0,
+        Expr::Grouping { expression } => 1 + expr_depth(expression),
+        Expr::Unary { right, .. } => 1 + expr_depth(right),
+        Expr::Binary { left, right, .. } => 1 + expr_depth(left).max(expr_depth(right)),
+        Expr::Element { element } => element_depth(element),
+        Expr::Function { def } => 1 + block_depth(&def.body),
+        Expr::Call {
+            callee, arguments, ..
+        } => {
+            let arguments = arguments.iter().map(expr_depth).max().unwrap_or(0);
+            1 + expr_depth(callee).max(arguments)
+        }
+    }
+}
+
+// the attribute list and the body are each one level deeper than the element
+fn element_depth(element: &Element<'_>) -> usize {
+    let attributes = element
+        .attributes
+        .iter()
+        .map(|attribute| expr_depth(&attribute.value))
+        .max()
+        .unwrap_or(0);
+    1 + attributes.max(block_depth(&element.children))
+}
+
+fn block_depth(statements: &[TopLevel<'_>]) -> usize {
+    statements.iter().map(statement_depth).max().unwrap_or(0)
+}
+
+fn statement_depth(statement: &TopLevel<'_>) -> usize {
+    match statement {
+        TopLevel::Expr(expr) => expr_depth(expr),
+        TopLevel::Element(element) => element_depth(element),
+        TopLevel::Let { initializer, .. } => initializer.as_ref().map_or(0, expr_depth),
+        TopLevel::Function(def) => 1 + block_depth(&def.body),
+        TopLevel::Return { value } => value.as_ref().map_or(0, expr_depth),
+        TopLevel::Render {
+            component, options, ..
+        } => options
+            .iter()
+            .map(|option| expr_depth(&option.value))
+            .fold(expr_depth(component), usize::max),
+        TopLevel::Assign { value, .. } => expr_depth(value),
+        // an else body, or an else if, is one level deeper like the then body
+        TopLevel::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            let else_depth = else_branch.as_deref().map_or(0, |b| 1 + block_depth(b));
+            expr_depth(condition)
+                .max(1 + block_depth(then_branch))
+                .max(else_depth)
+        }
+        TopLevel::While { condition, body } => expr_depth(condition).max(1 + block_depth(body)),
     }
 }

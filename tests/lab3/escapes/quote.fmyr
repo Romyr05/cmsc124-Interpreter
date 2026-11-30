@@ -1,0 +1,2 @@
+# \" inside a string is a quote, not the end of the string (#59)
+print("say \"hi\"")    # expect: say "hi"

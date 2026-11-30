@@ -1,0 +1,2 @@
+# \\ is one backslash
+print("a\\b")    # expect: a\b

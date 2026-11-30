@@ -170,6 +170,20 @@ impl<'a> Tokenizer<'a> {
                                 break;
                             }
                             '\n' => self.line += 1,
+                            // an escape: skip the backslash and the character after
+                            // it, so \" does not end the string. The raw text is kept
+                            // in the lexeme. The parser decodes or rejects it, because
+                            // only the parser knows whether the string is inside a
+                            // script or style body, where strings stay raw (#59).
+                            '\\' => {
+                                self.cursor += ch.len_utf8();
+                                let Some(next) = self.peek() else { break };
+                                if next == '\n' {
+                                    self.line += 1;
+                                }
+                                self.cursor += next.len_utf8();
+                                continue;
+                            }
                             _ => {}
                         }
                         self.cursor += ch.len_utf8();
@@ -289,4 +303,61 @@ impl<'a> Tokenizer<'a> {
         }
         (tokens, error)
     }
+}
+
+// The escapes a string literal may contain, and the character each one stands
+// for. decode_escapes uses it to build the value and to reject anything else.
+pub fn escaped_char(c: char) -> Option<char> {
+    match c {
+        '"' => Some('"'),
+        '\\' => Some('\\'),
+        'n' => Some('\n'),
+        't' => Some('\t'),
+        _ => None,
+    }
+}
+
+// A string literal's raw text (between the quotes) to its value: \n becomes a
+// newline, and so on. Err is the character after a backslash that is not a
+// supported escape.
+pub fn decode_escapes(raw: &str) -> Result<String, char> {
+    let mut value = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            value.push(c);
+            continue;
+        }
+        // the scanner never ends a string right after a backslash
+        let Some(next) = chars.next() else {
+            value.push(c);
+            break;
+        };
+        value.push(escaped_char(next).ok_or(next)?);
+    }
+    Ok(value)
+}
+
+// A string written inside a script or style body is JavaScript or CSS, so its
+// backslashes reach the browser unchanged: "a\nb" stays a, \, n, b, and JS
+// decodes it. Only \" becomes ", since a Framyr string can't hold a " any other
+// way. Nothing is rejected: JS and CSS have escapes Framyr doesn't know (\d).
+pub fn decode_quotes_only(raw: &str) -> String {
+    let mut value = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            value.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('"') => value.push('"'),
+            Some(next) => {
+                value.push(c);
+                value.push(next);
+            }
+            None => value.push(c),
+        }
+    }
+    value
 }

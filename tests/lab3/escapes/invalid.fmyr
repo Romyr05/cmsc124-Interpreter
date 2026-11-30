@@ -1,0 +1,4 @@
+# an unknown escape is a syntax error (exit 65); parse errors get line numbers with #75
+print("ok")
+print("a\zb")    # expect error: Error at 'a\zb': Invalid escape sequence: \z
+# expect nothing
