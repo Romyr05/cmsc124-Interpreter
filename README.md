@@ -356,8 +356,8 @@ primary     -> NUMBER | FLOAT | STRING | "true" | "false" | "null"
 | ----------------------------- | ------- | ------------------------------------ |
 | bool                          | `false` | `true`                               |
 | null                          | `null`  | never                                |
-| number                        | never   | every number, including `0`          |
-| string                        | never   | every string, including `""`         |
+| number                        | `0`, `-0` | every other number, including `NaN` |
+| string                        | `""`    | every non-empty string               |
 | component, script, function   | never   | always                               |
 
 `not` returns the inverse truthiness as a bool.

@@ -94,6 +94,17 @@
 5. `stylesheet() { ... }` is an alias for `style() { ... }`: both collect CSS into `<head>` and support `src`.
 6. Text inside `box` and `image` is HTML-escaped like other element text. (#87)
 
+### Truthiness
+1. `0`, `-0`, and `""` are falsey, along with `false` and `null`; everything else, including `NaN`, is truthy. (#58)
+    ```fmyr
+    not 0        # true   (before: false)
+    not ""       # true   (before: false)
+    0 and true   # false  (before: true)
+    "" and true  # false  (before: true)
+    ```
+2. `not`, `and`, `or`, `if`, and `while` all use the same `is_truthy` rule.
+3. `and`/`or` still short-circuit and still return booleans: `0 and ("a" - 1)` is `false` without evaluating the failing right side.
+
 ### String interpolation
 1. `${name}` inside a string inserts a variable's value. Only a variable name is allowed inside. (#102)
     ```

@@ -2,11 +2,14 @@ true and true          # expect: true
 true and false         # expect: false
 false or true          # expect: true
 false or false         # expect: false
-0 and true             # expect: true
-"" and true            # expect: true
-not 0                   # expect: false
-not ""                  # expect: false
+0 and true             # expect: false
+"" and true            # expect: false
+not 0                   # expect: true
+not ""                  # expect: true
 null or false          # expect: false
+0 and ("a" - 1)        # expect: false
+"" and ("a" - 1)       # expect: false
+0 or "hi"              # expect: true
 false and ("a" - 1)    # expect: false
 true or ("a" - 1)      # expect: true
 true or true and false # expect: true

@@ -208,12 +208,15 @@ pub(crate) fn is_silent_call(expr: &Expr<'_>, value: &Value) -> bool {
     }
 }
 
-// For bool values
-// only false and null are falsey, everything else (0, "") is truthy
+// false, null, numeric zero (including -0), and the empty string are falsey.
+// Every other value, including NaN, is truthy. One rule is shared by not,
+// and/or, if, and while so they cannot disagree.
 pub(crate) fn is_truthy(value: &Value) -> bool {
     match value {
         Value::Bool(b) => *b,
         Value::Nil => false,
+        Value::Number(n) => *n != 0.0,
+        Value::Str(s) => !s.is_empty(),
         _ => true,
     }
 }
