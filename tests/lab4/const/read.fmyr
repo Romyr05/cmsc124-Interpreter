@@ -1,0 +1,3 @@
+# a const is read like any binding (#32)
+const greeting = "hi"
+print(greeting)    # expect: hi

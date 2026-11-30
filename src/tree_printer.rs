@@ -60,11 +60,12 @@ pub fn print_attribute(attr: &Attribute) -> String {
     )
 }
 
-// let x = 1 + 2  ->  (let x (+ 1.0 2.0)),  let x  ->  (let x)
-pub fn print_let(name: &str, initializer: Option<&Expr<'_>>) -> String {
+// let x = 1 + 2  ->  (let x (+ 1.0 2.0)),  let x  ->  (let x),  const x = 1  ->  (const x 1.0)
+pub fn print_let(name: &str, initializer: Option<&Expr<'_>>, constant: bool) -> String {
+    let keyword = if constant { "const" } else { "let" };
     match initializer {
-        Some(expr) => format!("(let {} {})", name, print_expr(expr)),
-        None => format!("(let {})", name),
+        Some(expr) => format!("({} {} {})", keyword, name, print_expr(expr)),
+        None => format!("({} {})", keyword, name),
     }
 }
 
@@ -88,8 +89,11 @@ pub fn print_statement(item: &TopLevel<'_>) -> String {
         TopLevel::Element(e) => print_element(e),
         TopLevel::Expr(e) => print_expr(e),
         TopLevel::Let {
-            name, initializer, ..
-        } => print_let(name, initializer.as_ref()),
+            name,
+            initializer,
+            constant,
+            ..
+        } => print_let(name, initializer.as_ref(), *constant),
         TopLevel::Function(def) => print_function(def),
         TopLevel::Return { value, .. } => match value {
             Some(e) => format!("(return {})", print_expr(e)),

@@ -1,0 +1,9 @@
+# inside an element body, an if's elements join that element's HTML in source order (#98)
+let logged_in = true
+div() {
+  "a"
+  if (logged_in) {
+    text() { "welcome" }
+  }
+  "c"
+}   # expect: <!DOCTYPE html><html lang="html"><head></head><body><div>a<h1>welcome</h1>c</div></body></html>

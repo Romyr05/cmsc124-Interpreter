@@ -1,0 +1,9 @@
+# only the chosen branch adds its elements
+let logged_in = false
+div() {
+  if (logged_in) {
+    text() { "welcome" }
+  } else {
+    button() { "log in" }
+  }
+}   # expect: <!DOCTYPE html><html lang="html"><head></head><body><div><button>log in</button></div></body></html>

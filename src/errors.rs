@@ -75,6 +75,7 @@ pub enum RuntimeErrorKind {
     // declared with `let x` but never given a value
     UsedBeforeAssignment(String),
     AlreadyDeclared(String),
+    AssignToConstant(String),
     // ---- operators
     OperandMustBeNumber,
     OperandsMustBeNumbers,
@@ -113,6 +114,7 @@ impl fmt::Display for RuntimeErrorKind {
                 write!(f, "Variable '{}' used before assignment.", name)
             }
             AlreadyDeclared(name) => write!(f, "Variable '{}' already declared.", name),
+            AssignToConstant(name) => write!(f, "Cannot assign to constant '{}'.", name),
             OperandMustBeNumber => write!(f, "Operand must be a number."),
             OperandsMustBeNumbers => write!(f, "Operands must be numbers."),
             OperandsMustBeNumbersOrStrings => {

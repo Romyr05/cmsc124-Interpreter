@@ -1,0 +1,9 @@
+# an inner let makes a new binding, which can be assigned; the const is untouched
+const x = 1
+function f() {
+  let x = 2
+  x = 3
+  print(x)    # expect: 3
+}
+f()
+print(x)    # expect: 1
