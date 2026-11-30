@@ -1,6 +1,6 @@
 use crate::ast::{Expr, FunctionDef, Value};
 use crate::code_generator::generate;
-use crate::errors::RuntimeError;
+use crate::errors::{RuntimeError, RuntimeErrorKind};
 use crate::evaluator::{is_silent_call, is_truthy, stringify};
 use crate::natives::Native;
 use crate::parser::TopLevel;
@@ -311,16 +311,19 @@ impl Environment {
         let arity = match &callee {
             Value::Function(function) => function.def.params.len(),
             Value::Native(native) => native.arity(),
-            _ => return Err(RuntimeError::new(line, "Can only call functions.")),
+            _ => return Err(RuntimeError::new(line, RuntimeErrorKind::NotCallable)),
         };
         if args.len() != arity {
             return Err(RuntimeError::new(
                 line,
-                format!("Expected {} arguments but got {}.", arity, args.len()),
+                RuntimeErrorKind::WrongArgumentCount {
+                    expected: arity,
+                    got: args.len(),
+                },
             ));
         }
         if self.depth >= MAX_CALL_DEPTH {
-            return Err(RuntimeError::new(line, "Stack overflow."));
+            return Err(RuntimeError::new(line, RuntimeErrorKind::StackOverflow));
         }
 
         // counted down again on success and on error, so the REPL can keep
@@ -377,7 +380,7 @@ impl Environment {
         if scope.values.contains_key(name) {
             return Err(RuntimeError::new(
                 line,
-                format!("Variable '{}' already declared.", name),
+                RuntimeErrorKind::AlreadyDeclared(name.to_string()),
             ));
         }
         scope.values.insert(name.to_string(), value);
@@ -401,7 +404,7 @@ impl Environment {
         {
             return Err(RuntimeError::new(
                 line,
-                format!("Cannot assign to constant '{}'.", name),
+                RuntimeErrorKind::AssignToConstant(name.to_string()),
             ));
         }
         if let Some(result) = self.try_append_in_place(name, value) {
@@ -421,7 +424,7 @@ impl Environment {
             // searched every scope: assignment must not create the name
             None => Err(RuntimeError::new(
                 line,
-                format!("Undefined variable '{}'.", name),
+                RuntimeErrorKind::UndefinedVariable(name.to_string()),
             )),
         }
     }
@@ -467,7 +470,7 @@ impl Environment {
         let Value::Str(right) = right else {
             return Some(Err(RuntimeError::new(
                 operator.line,
-                "Operands must be two numbers or two strings.",
+                RuntimeErrorKind::OperandsMustBeNumbersOrStrings,
             )));
         };
 

@@ -44,6 +44,9 @@
 12. Updated six Lab 4 tests for `print` being a native.
 13. Added 33 function tests, `examples/functions.fmyr`, and README updates.
 
+### Error kinds
+1. Runtime errors are an enum (`RuntimeErrorKind`) instead of free text. Each message is written once; every message is unchanged. Parse errors are not changed. (#107)
+
 ### Constants
 1. `const name = value` makes a binding that can't be reassigned: `Cannot assign to constant 'x'.` (exit 70). The value is required. An inner `let` may still shadow it. (#32)
 2. README grammar: `constDecl` is listed in `statement`, `blockStmt`, and element-body `child`.

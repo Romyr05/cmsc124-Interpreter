@@ -2,7 +2,7 @@
 // outermost scope before user code runs, and they go through the same call
 // path as user functions, so the arity check applies to them too.
 use crate::ast::Value;
-use crate::errors::RuntimeError;
+use crate::errors::{RuntimeError, RuntimeErrorKind};
 use crate::evaluator::stringify;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +52,10 @@ impl Native {
             // counts characters, not bytes, so "é" has length 1
             Native::Length => match arg {
                 Value::Str(text) => Ok(Value::Number(text.chars().count() as f64)),
-                _ => Err(RuntimeError::new(line, "length() expects a string.")),
+                _ => Err(RuntimeError::new(
+                    line,
+                    RuntimeErrorKind::LengthExpectsString,
+                )),
             },
             Native::TypeOf => Ok(Value::Str(type_name(arg).to_string())),
         }

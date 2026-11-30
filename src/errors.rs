@@ -44,27 +44,121 @@ impl fmt::Display for ParseError<'_> {
 
 impl std::error::Error for ParseError<'_> {}
 
-// Runtime errors carry the source line and a diagnostic message.
+// Runtime errors carry the source line and what went wrong (#107).
 #[derive(Debug)]
 pub struct RuntimeError {
     pub line: usize,
-    pub message: String,
+    pub kind: RuntimeErrorKind,
 }
 
 impl RuntimeError {
     // Every runtime failure has the same shape, so construction lives in one
     // place instead of spelling out the struct at every error site.
-    pub fn new(line: usize, message: impl Into<String>) -> Self {
-        RuntimeError {
-            line,
-            message: message.into(),
-        }
+    pub fn new(line: usize, kind: RuntimeErrorKind) -> Self {
+        RuntimeError { line, kind }
     }
 }
 
 impl fmt::Display for RuntimeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "[line {}] Runtime error: {}", self.line, self.message)
+        write!(f, "[line {}] Runtime error: {}", self.line, self.kind)
+    }
+}
+
+// Every kind of runtime error, listed once. An error site picks a kind and
+// fills in its details; the text is written only here, in Display, so the
+// same error always reads the same way and tests can match on the kind.
+#[derive(Debug, PartialEq)]
+pub enum RuntimeErrorKind {
+    // ---- variables
+    UndefinedVariable(String),
+    // declared with `let x` but never given a value
+    UsedBeforeAssignment(String),
+    AlreadyDeclared(String),
+    AssignToConstant(String),
+    // ---- operators
+    OperandMustBeNumber,
+    OperandsMustBeNumbers,
+    OperandsMustBeNumbersOrStrings,
+    UnknownUnaryOperator,
+    UnsupportedOperator,
+    // ---- calls
+    NotCallable,
+    WrongArgumentCount { expected: usize, got: usize },
+    StackOverflow,
+    LengthExpectsString,
+    // ---- element bodies and linked files
+    // the str is the body's element name, e.g. "script"
+    ComponentInRawBody(&'static str),
+    ElementInRawBody(&'static str),
+    StyleBodyClosesStyle,
+    SrcMustBeString,
+    CannotReadFile(String),
+    LinkedFileClosesTag { path: String, tag: &'static str },
+    // the str is the event attribute name, e.g. "on_click"
+    BadEventHandler(&'static str),
+    // ---- render
+    RenderNeedsSourceFile,
+    RenderExpectsComponent,
+    // the str is the option name, e.g. "title"
+    RenderOptionNotText(&'static str),
+    RenderWriteFailed { path: String, reason: String },
+}
+
+impl fmt::Display for RuntimeErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use RuntimeErrorKind::*;
+        match self {
+            UndefinedVariable(name) => write!(f, "Undefined variable '{}'.", name),
+            UsedBeforeAssignment(name) => {
+                write!(f, "Variable '{}' used before assignment.", name)
+            }
+            AlreadyDeclared(name) => write!(f, "Variable '{}' already declared.", name),
+            AssignToConstant(name) => write!(f, "Cannot assign to constant '{}'.", name),
+            OperandMustBeNumber => write!(f, "Operand must be a number."),
+            OperandsMustBeNumbers => write!(f, "Operands must be numbers."),
+            OperandsMustBeNumbersOrStrings => {
+                write!(f, "Operands must be two numbers or two strings.")
+            }
+            UnknownUnaryOperator => write!(f, "Unknown unary operator."),
+            UnsupportedOperator => write!(f, "Operator not supported yet."),
+            NotCallable => write!(f, "Can only call functions."),
+            WrongArgumentCount { expected, got } => {
+                write!(f, "Expected {} arguments but got {}.", expected, got)
+            }
+            StackOverflow => write!(f, "Stack overflow."),
+            LengthExpectsString => write!(f, "length() expects a string."),
+            ComponentInRawBody(body) => {
+                write!(f, "Components are not allowed inside a {} body.", body)
+            }
+            ElementInRawBody(body) => write!(f, "Elements are not allowed inside a {} body.", body),
+            StyleBodyClosesStyle => write!(
+                f,
+                "Style body contains '</style>', which would end the style early."
+            ),
+            SrcMustBeString => write!(f, "src must be a string."),
+            CannotReadFile(path) => write!(f, "Cannot read file '{}'.", path),
+            LinkedFileClosesTag { path, tag } => write!(
+                f,
+                "File '{}' contains '</{}>', which cannot be inlined.",
+                path, tag
+            ),
+            BadEventHandler(attribute) => write!(
+                f,
+                "{} handler must be a string or a script component.",
+                attribute
+            ),
+            RenderNeedsSourceFile => write!(f, "render() requires running a .fmyr file."),
+            RenderExpectsComponent => {
+                write!(f, "render() expects an element or a component value.")
+            }
+            RenderOptionNotText(option) => {
+                write!(f, "{} expects text, not a component.", option)
+            }
+            RenderWriteFailed { path, reason } => {
+                write!(f, "Failed to write '{}': {}", path, reason)
+            }
+        }
     }
 }
 

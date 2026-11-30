@@ -1,6 +1,6 @@
 use crate::ast::{Attribute, Element, Markup, Value, script_tag, style_tag};
 use crate::environment::Environment;
-use crate::errors::RuntimeError;
+use crate::errors::{RuntimeError, RuntimeErrorKind};
 use crate::evaluator::{is_silent_call, stringify};
 use crate::keyword_list::{attribute_name, element_name, event_html_name, is_event_attribute};
 use crate::parser::TopLevel;
@@ -97,7 +97,7 @@ fn append_raw_children(
                     if value.is_markup() {
                         return Err(RuntimeError::new(
                             expr.line().unwrap_or(element.line),
-                            format!("Components are not allowed inside a {} body.", name),
+                            RuntimeErrorKind::ComponentInRawBody(name),
                         ));
                     }
                     if wrote_expression {
@@ -111,7 +111,7 @@ fn append_raw_children(
                 TopLevel::Element(element) => {
                     return Err(RuntimeError::new(
                         element.line,
-                        format!("Elements are not allowed inside a {} body.", name),
+                        RuntimeErrorKind::ElementInRawBody(name),
                     ));
                 }
                 statement => {
@@ -140,7 +140,7 @@ fn raw_source(element: &Element<'static>, env: &mut Environment) -> Result<Strin
             if element.kind == TokenType::Style && text.to_ascii_lowercase().contains("</style") {
                 return Err(RuntimeError::new(
                     element.line,
-                    "Style body contains '</style>', which would end the style early.",
+                    RuntimeErrorKind::StyleBodyClosesStyle,
                 ));
             }
             Ok(text)
@@ -157,7 +157,10 @@ fn read_linked(
     env: &mut Environment,
 ) -> Result<String, RuntimeError> {
     let Value::Str(path) = env.evaluate(&src.value)? else {
-        return Err(RuntimeError::new(src.line, "src must be a string."));
+        return Err(RuntimeError::new(
+            src.line,
+            RuntimeErrorKind::SrcMustBeString,
+        ));
     };
     let base = env
         .source_path()
@@ -165,7 +168,7 @@ fn read_linked(
         .map(Path::to_path_buf)
         .unwrap_or_default();
     let text = std::fs::read_to_string(base.join(&path))
-        .map_err(|_| RuntimeError::new(src.line, format!("Cannot read file '{}'.", path)))?;
+        .map_err(|_| RuntimeError::new(src.line, RuntimeErrorKind::CannotReadFile(path.clone())))?;
 
     // Inlined CSS that contains </style would end the block early and spill the
     // rest of the file into the page. Scripts need no check: script_tag escapes
@@ -174,10 +177,10 @@ fn read_linked(
     if element.kind == TokenType::Style && text.to_ascii_lowercase().contains(&closing) {
         return Err(RuntimeError::new(
             src.line,
-            format!(
-                "File '{}' contains '{}>', which cannot be inlined.",
-                path, closing
-            ),
+            RuntimeErrorKind::LinkedFileClosesTag {
+                path,
+                tag: element_name(element.kind),
+            },
         ));
     }
     Ok(text)
@@ -239,10 +242,7 @@ fn append_element(
                     _ => {
                         return Err(RuntimeError::new(
                             attribute.line,
-                            format!(
-                                "{} handler must be a string or a script component.",
-                                attribute_name(kind)
-                            ),
+                            RuntimeErrorKind::BadEventHandler(attribute_name(kind)),
                         ));
                     }
                 };
