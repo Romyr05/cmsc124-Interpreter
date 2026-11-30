@@ -1,0 +1,1 @@
+div(padding = true) { "x" }   # expect runtime error: padding must be a number or a string.

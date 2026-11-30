@@ -1,0 +1,1 @@
+script(color = "red") { "x()" }   # expect error: color is not supported on script.

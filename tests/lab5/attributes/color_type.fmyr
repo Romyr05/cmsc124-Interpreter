@@ -1,0 +1,1 @@
+div(color = 5) { "x" }   # expect runtime error: color must be a string.

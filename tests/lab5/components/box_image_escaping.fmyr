@@ -1,0 +1,4 @@
+div() {
+  box() { "<b>raw</b>" }
+  image() { "<i>raw</i>" }
+}   # expect: <!DOCTYPE html><html lang="html"><head></head><body><div>&lt;b&gt;raw&lt;/b&gt;&lt;i&gt;raw&lt;/i&gt;</div></body></html>
