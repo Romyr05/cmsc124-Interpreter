@@ -1,0 +1,3 @@
+# in a string that spans lines, an error in ${ } points at its own line, not the closing quote
+print("a ${missing}
+b")    # expect runtime error: [line 2] Runtime error: Undefined variable 'missing'.

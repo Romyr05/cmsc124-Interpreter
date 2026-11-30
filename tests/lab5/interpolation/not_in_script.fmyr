@@ -1,0 +1,9 @@
+# a string inside script() is JavaScript, so ${ } is left for JS template literals;
+# a string bound outside is interpolated where it was written
+let n = 2
+let call = "go(${n})"
+script() {
+  "let t = `${n}`"
+  call
+}   # expect: <!DOCTYPE html><html lang="html"><head></head><body><script>let t = `${n}`
+# expect: go(2)</script></body></html>

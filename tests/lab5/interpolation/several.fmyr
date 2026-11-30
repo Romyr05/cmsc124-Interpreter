@@ -1,0 +1,4 @@
+# several ${ } in one string, with spaces allowed inside the braces
+let name = "Ana"
+let points = 7
+print("${name} has ${ points } points")    # expect: Ana has 7 points

@@ -1,0 +1,8 @@
+# x = x + "${y}" keeps the fast in-place append (#112): 200,000 appends finish quickly
+let html = ""
+let i = 0
+while (i < 200000) {
+  html = html + "<li>${i}</li>"
+  i = i + 1
+}
+print(length(html))    # expect: 2888890

@@ -33,6 +33,11 @@ pub fn print_expr(expr: &Expr<'_>) -> String {
             parts.extend(arguments.iter().map(print_expr));
             format!("({})", parts.join(" "))
         }
+        // "Score: ${s}" -> (interpolate Score:  s)
+        Expr::Interpolated { parts, .. } => {
+            let parts: Vec<&Expr<'_>> = parts.iter().collect();
+            parenthesize("interpolate", &parts)
+        }
     }
 }
 

@@ -1,0 +1,5 @@
+# each value becomes the same text print would show
+let n = 2.5
+let b = true
+let z = null
+print("${n} ${b} ${z}")    # expect: 2.5 true null

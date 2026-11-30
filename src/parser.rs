@@ -5,7 +5,7 @@ use crate::errors::ParseError;
 use crate::keyword_list::{
     attribute_name, element_name, is_attribute_keyword, is_element_keyword, is_event_attribute,
 };
-use crate::scanner::{decode_escapes, decode_quotes_only};
+use crate::scanner::{StringPiece, decode_quotes_only, split_string};
 use crate::token_types::{Token, TokenType};
 use std::rc::Rc;
 
@@ -480,21 +480,40 @@ impl<'a> Parser<'a> {
                 Ok(Expr::Literal { value: Value::Nil })
             }
 
+            // the lexeme is the raw text between the quotes. Escapes (\n, \" ...)
+            // are decoded and ${name} parts found in one pass. A string with no
+            // ${ } stays a plain literal.
             TokenType::String => {
-                // the lexeme is the raw text between the quotes; decode \n, \" ...
-                // except inside a script or style body, where it stays JS/CSS
                 let token = *self.advance();
-                let s = if self.raw_strings {
-                    decode_quotes_only(token.lexeme)
-                } else {
-                    decode_escapes(token.lexeme).map_err(|ch| ParseError {
-                        token,
-                        // escape_debug shows a line break as \n
-                        message: format!("Invalid escape sequence: \\{}", ch.escape_debug()),
-                    })?
-                };
-                Ok(Expr::Literal {
-                    value: Value::Str(s),
+                // inside a script or style body the string is JavaScript or
+                // CSS: kept raw, and ${ } is not an interpolation there
+                if self.raw_strings {
+                    return Ok(Expr::Literal {
+                        value: Value::Str(decode_quotes_only(token.lexeme)),
+                    });
+                }
+                let pieces =
+                    split_string(token.lexeme).map_err(|message| ParseError { token, message })?;
+                // a string token carries the line it ends on; count back to its first line
+                let first_line = token.line - token.lexeme.matches('\n').count();
+                let mut parts: Vec<Expr<'static>> = pieces
+                    .into_iter()
+                    .map(|piece| match piece {
+                        StringPiece::Text(text) => Expr::Literal {
+                            value: Value::Str(text),
+                        },
+                        StringPiece::Name { name, lines_before } => Expr::Variable {
+                            name: name.to_string(),
+                            line: first_line + lines_before,
+                        },
+                    })
+                    .collect();
+                if let [Expr::Literal { .. }] = parts.as_slice() {
+                    return Ok(parts.remove(0));
+                }
+                Ok(Expr::Interpolated {
+                    parts,
+                    line: token.line,
                 })
             }
 
@@ -1205,6 +1224,8 @@ fn expr_depth(expr: &Expr<'_>) -> usize {
             let arguments = arguments.iter().map(expr_depth).max().unwrap_or(0);
             1 + expr_depth(callee).max(arguments)
         }
+        // a string opens no level; its parts are literals and variables
+        Expr::Interpolated { parts, .. } => parts.iter().map(expr_depth).max().unwrap_or(0),
     }
 }
 

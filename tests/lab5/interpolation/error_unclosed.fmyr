@@ -1,0 +1,3 @@
+# ${ needs its closing }
+print("a ${x b")    # expect error: Expected '}' to close '${' in string
+# expect nothing

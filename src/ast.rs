@@ -305,6 +305,13 @@ pub enum Expr<'a> {
         arguments: Vec<Expr<'a>>,
         line: usize,
     },
+    // a string with ${name} in it (#102): "Score: ${s}" is the parts
+    // ["Score: ", s]. Each part is a string literal or a variable; the
+    // evaluator turns each into text and joins them.
+    Interpolated {
+        parts: Vec<Expr<'a>>,
+        line: usize,
+    },
 }
 
 impl<'a> Expr<'a> {
@@ -320,6 +327,7 @@ impl<'a> Expr<'a> {
             Expr::Element { element } => Some(element.line),
             Expr::Function { def } => Some(def.line),
             Expr::Call { line, .. } => Some(*line),
+            Expr::Interpolated { line, .. } => Some(*line),
         }
     }
 }
@@ -332,8 +340,11 @@ pub fn can_be_component(expr: &Expr<'_>) -> bool {
     match expr {
         Expr::Element { .. } | Expr::Variable { .. } | Expr::Call { .. } => true,
         Expr::Grouping { expression } => can_be_component(expression),
-        Expr::Literal { .. } | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Function { .. } => {
-            false
-        }
+        // an interpolated string is always a string
+        Expr::Literal { .. }
+        | Expr::Unary { .. }
+        | Expr::Binary { .. }
+        | Expr::Function { .. }
+        | Expr::Interpolated { .. } => false,
     }
 }
