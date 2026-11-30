@@ -1,0 +1,7 @@
+# a script body is JavaScript, so an if inside it cannot hold elements either
+script() {
+  if (true) {
+    text() { "x" }   # expect error: Elements are not allowed inside a script body
+  }
+}
+# expect nothing

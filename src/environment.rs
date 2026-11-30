@@ -1,5 +1,5 @@
-use crate::ast::{Expr, FunctionDef, Value};
-use crate::code_generator::generate;
+use crate::ast::{Expr, FunctionDef, Markup, Value};
+use crate::code_generator::{generate, generate_fragment};
 use crate::errors::{RuntimeError, RuntimeErrorKind};
 use crate::evaluator::{is_silent_call, is_truthy, stringify};
 use crate::natives::Native;
@@ -7,7 +7,7 @@ use crate::parser::TopLevel;
 use crate::render;
 use crate::token_types::TokenType;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -27,6 +27,9 @@ type ScopeRef = Rc<RefCell<Scope>>;
 #[derive(Default)]
 pub struct Scope {
     values: HashMap<String, Option<Value>>,
+    // names in `values` declared with const (#32); assign refuses them.
+    // Bindings are never removed from a scope, so the two never disagree.
+    consts: HashSet<String>,
     parent: Option<ScopeRef>,
 }
 
@@ -34,6 +37,7 @@ impl Scope {
     fn child_of(parent: &ScopeRef) -> ScopeRef {
         Rc::new(RefCell::new(Scope {
             values: HashMap::new(),
+            consts: HashSet::new(),
             parent: Some(Rc::clone(parent)),
         }))
     }
@@ -88,6 +92,10 @@ pub struct Environment {
     // Source file being run. render() uses it to choose the sibling .html
     // output path; the REPL has no source file, so this stays None there.
     source_path: Option<PathBuf>,
+    // HTML buffers of the element bodies running right now, innermost last
+    // (#98). An element inside an if/while in a body is added to the last one.
+    // Empty at top level, where an element prints its HTML as before.
+    pub(crate) outputs: Vec<Markup>,
 }
 
 impl Default for Environment {
@@ -96,6 +104,7 @@ impl Default for Environment {
             current: global_scope(),
             depth: 0,
             source_path: None,
+            outputs: Vec::new(),
         }
     }
 }
@@ -195,8 +204,19 @@ impl Environment {
                     println!("{}", stringify(&value));
                 }
             }
-            // a top-level element: its HTML is printed once the whole element is built
-            TopLevel::Element(element) => println!("{}", generate(element, self)?),
+            // An element inside an element body's if/while adds its markup to
+            // that body. Otherwise (top level, including a top-level if/while)
+            // its HTML is printed once the whole element is built.
+            TopLevel::Element(element) => {
+                if self.outputs.is_empty() {
+                    println!("{}", generate(element, self)?);
+                } else {
+                    let markup = generate_fragment(element, self)?;
+                    if let Some(out) = self.outputs.last_mut() {
+                        out.append(markup);
+                    }
+                }
+            }
             // render builds one document, writes it beside the source file, and
             // ends interpretation by returning Flow::Stop.
             TopLevel::Render {
@@ -212,12 +232,16 @@ impl Environment {
                 name,
                 initializer,
                 line,
+                constant,
             } => {
                 let value = match initializer {
                     Some(expr) => Some(self.evaluate(expr)?),
                     None => None,
                 };
                 self.define(name, value, *line)?;
+                if *constant {
+                    self.current.borrow_mut().consts.insert(name.clone());
+                }
             }
             // function name(...) { ... } binds the name like `let`. The function
             // captures the current scope, which is also where its name goes, so
@@ -388,6 +412,17 @@ impl Environment {
         value: &Expr<'static>,
         line: usize,
     ) -> Result<(), RuntimeError> {
+        // checked before anything runs, so the fast append below and the right
+        // side's side effects never happen for a constant. The nearest binding
+        // decides: an inner `let x` shadowing a const x can be assigned.
+        if let Some(scope) = self.find_scope(name)
+            && scope.borrow().consts.contains(name)
+        {
+            return Err(RuntimeError::new(
+                line,
+                RuntimeErrorKind::AssignToConstant(name.to_string()),
+            ));
+        }
         if let Some(result) = self.try_append_in_place(name, value) {
             return result;
         }

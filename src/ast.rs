@@ -90,6 +90,16 @@ impl Part {
         }
     }
 
+    // Move another part's pieces onto the end of this one.
+    fn append(&mut self, other: Part) {
+        for piece in other.pieces {
+            match piece {
+                Piece::Text(text) => self.push_str(&text),
+                shared => self.pieces.push(shared),
+            }
+        }
+    }
+
     // Write this part's full text into `out`, following shared children.
     fn write_to(&self, out: &mut String) {
         for piece in &self.pieces {
@@ -137,6 +147,14 @@ impl Markup {
         self.end
             .pieces
             .push(Piece::Shared(Rc::clone(other), Section::End));
+    }
+
+    // Move another fragment onto the end of this one, part by part: its CSS
+    // after this head, its HTML after this body, its JS after this end.
+    pub fn append(&mut self, other: Markup) {
+        self.head.append(other.head);
+        self.body.append(other.body);
+        self.end.append(other.end);
     }
 
     pub fn write_head(&self, out: &mut String) {

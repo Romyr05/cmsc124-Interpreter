@@ -1,0 +1,3 @@
+# a const can hold a function
+const double = function(n) { return n * 2 }
+print(double(4))    # expect: 8
