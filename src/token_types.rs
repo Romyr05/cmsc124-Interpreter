@@ -37,6 +37,7 @@ pub enum TokenType {
     Render,
     Script,
     Style,
+    Stylesheet,
     If,
     Else,
     While,

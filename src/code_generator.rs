@@ -2,7 +2,9 @@ use crate::ast::{Attribute, Element, Markup, Value, script_tag, style_tag};
 use crate::environment::Environment;
 use crate::errors::{RuntimeError, RuntimeErrorKind};
 use crate::evaluator::{is_silent_call, stringify};
-use crate::keyword_list::{attribute_name, element_name, event_html_name, is_event_attribute};
+use crate::keyword_list::{
+    attribute_name, element_name, event_html_name, is_css_element, is_event_attribute,
+};
 use crate::parser::TopLevel;
 use crate::token_types::TokenType;
 use std::path::Path;
@@ -143,7 +145,7 @@ fn raw_source(element: &Element<'static>, env: &mut Environment) -> Result<Strin
             append_raw_children(element, &mut text, env)?;
             // Same rule as a linked file: an inline </style would end the block
             // early and let the rest (even a <script>) into the page.
-            if element.kind == TokenType::Style && text.to_ascii_lowercase().contains("</style") {
+            if is_css_element(element.kind) && text.to_ascii_lowercase().contains("</style") {
                 return Err(RuntimeError::new(
                     element.line,
                     RuntimeErrorKind::StyleBodyClosesStyle,
@@ -179,14 +181,13 @@ fn read_linked(
     // Inlined CSS that contains </style would end the block early and spill the
     // rest of the file into the page. Scripts need no check: script_tag escapes
     // </script in all JavaScript, linked or inline.
-    let closing = format!("</{}", element_name(element.kind));
-    if element.kind == TokenType::Style && text.to_ascii_lowercase().contains(&closing) {
+    let is_css = is_css_element(element.kind);
+    let tag = if is_css { "style" } else { "script" };
+    let closing = format!("</{}", tag);
+    if is_css && text.to_ascii_lowercase().contains(&closing) {
         return Err(RuntimeError::new(
             src.line,
-            RuntimeErrorKind::LinkedFileClosesTag {
-                path,
-                tag: element_name(element.kind),
-            },
+            RuntimeErrorKind::LinkedFileClosesTag { path, tag },
         ));
     }
     Ok(text)
@@ -197,7 +198,7 @@ fn append_element(
     out: &mut Markup,
     env: &mut Environment,
 ) -> Result<(), RuntimeError> {
-    // Script and style content is source code, not HTML: no escaping and no
+    // Script and CSS content is source code, not HTML: no escaping and no
     // styling. JavaScript is collected at the end of <body> so it runs after
     // every element exists; CSS is collected into <head> so it applies before
     // the page is drawn.
@@ -207,7 +208,7 @@ fn append_element(
             out.end.push_str(&script_tag(&javascript));
             return Ok(());
         }
-        TokenType::Style => {
+        TokenType::Style | TokenType::Stylesheet => {
             let css = raw_source(element, env)?;
             out.head.push_str(&style_tag(&css));
             return Ok(());
@@ -220,23 +221,52 @@ fn append_element(
         TokenType::Paragraph => "p",
         TokenType::Div => "div",
         TokenType::Button => "button",
-        _ => return append_children(element, out, false, env),
+        // box and image are transparent containers: text inside them is still
+        // user text, so it must be escaped like the text in any other element.
+        _ => return append_children(element, out, true, env),
     };
 
-    let body = &mut out.body;
-    body.push('<');
-    body.push_str(tag);
-    let mut style = String::new();
+    let mut id = None;
+    let mut class = None;
+    let mut styles = Vec::new();
     let mut events: Vec<(&'static str, String)> = Vec::new();
     // Headers read the enclosing scope. A declaration in this element's body
     // can affect a child's header, but cannot change this header retroactively.
     for attribute in &element.attributes {
         match attribute.kind {
+            TokenType::IdName => id = Some(attribute_string(attribute, env)?),
+            TokenType::ClassName => class = Some(attribute_string(attribute, env)?),
+            TokenType::StyleAlign => {
+                let value = attribute_string(attribute, env)?;
+                let value = value.trim();
+                if !matches!(value, "start" | "center" | "end") {
+                    return Err(invalid_attribute(attribute, value));
+                }
+                styles.push(format!("text-align:{};", value));
+            }
+            // padding, width, height and border cannot be negative in CSS;
+            // margin can, so it is the one length that allows a negative number.
+            TokenType::StylePad => {
+                styles.push(format!("padding:{};", css_length(attribute, env, false)?))
+            }
+            TokenType::StyleMargin => {
+                styles.push(format!("margin:{};", css_length(attribute, env, true)?))
+            }
+            TokenType::StyleHeight => {
+                styles.push(format!("height:{};", css_length(attribute, env, false)?))
+            }
+            TokenType::StyleWidth => {
+                styles.push(format!("width:{};", css_length(attribute, env, false)?))
+            }
+            TokenType::StyleBorder => {
+                styles.push(format!("border:{};", css_border(attribute, env)?))
+            }
             TokenType::StyleColor => {
-                let value = stringify(&env.evaluate(&attribute.value)?);
-                style.push_str("color:");
-                style.push_str(&value);
-                style.push(';');
+                let value = attribute_string(attribute, env)?;
+                if value.trim().is_empty() {
+                    return Err(invalid_attribute(attribute, &value));
+                }
+                styles.push(format!("color:{};", value));
             }
             kind if is_event_attribute(kind) => {
                 let javascript = match env.evaluate(&attribute.value)? {
@@ -254,27 +284,111 @@ fn append_element(
                 };
                 events.push((event_html_name(kind), javascript));
             }
+            // src is handled by script/style/stylesheet before this point and
+            // is rejected on tag elements by the parser.
             _ => {}
         }
     }
-    if !style.is_empty() {
-        body.push_str(" style=\"");
-        body.push_str(&escape_html(&style));
-        body.push('"');
+
+    out.body.push('<');
+    out.body.push_str(tag);
+    if let Some(id) = id {
+        out.body.push_str(" id=\"");
+        out.body.push_str(&escape_attribute(&id));
+        out.body.push('"');
+    }
+    if let Some(class) = class {
+        out.body.push_str(" class=\"");
+        out.body.push_str(&escape_attribute(&class));
+        out.body.push('"');
+    }
+    if !styles.is_empty() {
+        out.body.push_str(" style=\"");
+        out.body.push_str(&escape_html(&styles.join("")));
+        out.body.push('"');
     }
     for (name, javascript) in events {
-        body.push(' ');
-        body.push_str(name);
-        body.push_str("=\"");
-        body.push_str(&escape_attribute(&javascript));
-        body.push('"');
+        out.body.push(' ');
+        out.body.push_str(name);
+        out.body.push_str("=\"");
+        out.body.push_str(&escape_attribute(&javascript));
+        out.body.push('"');
     }
-    body.push('>');
+    out.body.push('>');
     append_children(element, out, true, env)?;
     out.body.push_str("</");
     out.body.push_str(tag);
     out.body.push('>');
     Ok(())
+}
+
+// Evaluate an attribute that must produce a string. id, class, align, and
+// color are text values; a component or number here would generate an
+// attribute the browser could not use.
+fn attribute_string(
+    attribute: &Attribute<'static>,
+    env: &mut Environment,
+) -> Result<String, RuntimeError> {
+    match env.evaluate(&attribute.value)? {
+        Value::Str(value) => Ok(value),
+        _ => Err(RuntimeError::new(
+            attribute.line,
+            RuntimeErrorKind::AttributeMustBeString(attribute_name(attribute.kind)),
+        )),
+    }
+}
+
+// padding, margin, width, and height take a number (written as px) or a raw
+// CSS string such as "50%" or "1em". Numbers that cannot be a CSS length are
+// rejected instead of being written as "NaNpx" or "-5px".
+fn css_length(
+    attribute: &Attribute<'static>,
+    env: &mut Environment,
+    allow_negative: bool,
+) -> Result<String, RuntimeError> {
+    match env.evaluate(&attribute.value)? {
+        Value::Number(number) if number.is_finite() && (allow_negative || number >= 0.0) => {
+            Ok(format!("{}px", number))
+        }
+        Value::Str(value) if !value.trim().is_empty() => Ok(value),
+        Value::Number(number) => Err(invalid_attribute(attribute, &number.to_string())),
+        Value::Str(value) => Err(invalid_attribute(attribute, &value)),
+        _ => Err(RuntimeError::new(
+            attribute.line,
+            RuntimeErrorKind::AttributeMustBeNumberOrString(attribute_name(attribute.kind)),
+        )),
+    }
+}
+
+// border also accepts a number, but a bare width would produce an invisible
+// border because CSS defaults border-style to none. "2" therefore means
+// "2px solid"; a string is used as written ("1px dashed red").
+fn css_border(
+    attribute: &Attribute<'static>,
+    env: &mut Environment,
+) -> Result<String, RuntimeError> {
+    match env.evaluate(&attribute.value)? {
+        Value::Number(number) if number.is_finite() && number >= 0.0 => {
+            Ok(format!("{}px solid", number))
+        }
+        Value::Str(value) if !value.trim().is_empty() => Ok(value),
+        Value::Number(number) => Err(invalid_attribute(attribute, &number.to_string())),
+        Value::Str(value) => Err(invalid_attribute(attribute, &value)),
+        _ => Err(RuntimeError::new(
+            attribute.line,
+            RuntimeErrorKind::AttributeMustBeNumberOrString(attribute_name(attribute.kind)),
+        )),
+    }
+}
+
+fn invalid_attribute(attribute: &Attribute<'static>, value: &str) -> RuntimeError {
+    RuntimeError::new(
+        attribute.line,
+        RuntimeErrorKind::InvalidAttributeValue {
+            attribute: attribute_name(attribute.kind),
+            value: value.to_string(),
+        },
+    )
 }
 
 fn escape_html(text: &str) -> String {

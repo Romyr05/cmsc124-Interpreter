@@ -10,6 +10,7 @@ pub fn keywords_lookup(word: &str) -> TokenType {
         "render" => TokenType::Render,
         "script" => TokenType::Script,
         "style" => TokenType::Style,
+        "stylesheet" => TokenType::Stylesheet,
         "if" => TokenType::If,
         "else" => TokenType::Else,
         "while" => TokenType::While,
@@ -56,7 +57,22 @@ pub fn is_element_keyword(token_type: TokenType) -> bool {
             | TokenType::Paragraph
             | TokenType::Script
             | TokenType::Style
+            | TokenType::Stylesheet
     )
+}
+
+// Script and CSS blocks hold source text, not HTML: their bodies stay raw and
+// only `src` is meaningful on them.
+pub fn is_raw_text_element(token_type: TokenType) -> bool {
+    matches!(
+        token_type,
+        TokenType::Script | TokenType::Style | TokenType::Stylesheet
+    )
+}
+
+// Elements whose text is CSS and therefore goes into <head>.
+pub fn is_css_element(token_type: TokenType) -> bool {
+    matches!(token_type, TokenType::Style | TokenType::Stylesheet)
 }
 
 pub fn is_event_attribute(token_type: TokenType) -> bool {
@@ -89,6 +105,7 @@ pub fn element_name(token_type: TokenType) -> &'static str {
         TokenType::Paragraph => "par",
         TokenType::Script => "script",
         TokenType::Style => "style",
+        TokenType::Stylesheet => "stylesheet",
         _ => "?element",
     }
 }

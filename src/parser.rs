@@ -4,6 +4,7 @@ use crate::ast::{
 use crate::errors::ParseError;
 use crate::keyword_list::{
     attribute_name, element_name, is_attribute_keyword, is_element_keyword, is_event_attribute,
+    is_raw_text_element,
 };
 use crate::scanner::{StringPiece, decode_quotes_only, split_string};
 use crate::token_types::{Token, TokenType};
@@ -14,6 +15,7 @@ use std::rc::Rc;
 // was actually used.
 const SCRIPT_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a script body";
 const STYLE_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a style body";
+const STYLESHEET_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a stylesheet body";
 const FUNCTION_BODY_ELEMENTS_ERROR: &str = "Elements are not allowed inside a function body";
 
 // How deep the syntax tree may nest (#53). The evaluator, the code generator,
@@ -565,7 +567,7 @@ impl<'a> Parser<'a> {
         if !is_element_keyword(kind.token_type) {
             return Err(ParseError {
                 token: kind,
-                message: "Expected an element keyword (button, box, text, image, div, par, script, style)"
+                message: "Expected an element keyword (button, box, text, image, div, par, script, style, stylesheet)"
                     .to_string(),
             });
         }
@@ -581,14 +583,13 @@ impl<'a> Parser<'a> {
         self.leave(1);
         self.expect(TokenType::RightParen, "Expected ')' after attributes")?;
 
-        // box and image emit only their contents, and script/style have no
-        // visible tag of their own for an event handler to attach to.
-        if matches!(
-            kind.token_type,
-            TokenType::Box | TokenType::Image | TokenType::Script | TokenType::Style
-        ) && let Some(attribute) = attributes
-            .iter()
-            .find(|attribute| is_event_attribute(attribute.kind))
+        // box and image emit only their contents, and script/style/stylesheet
+        // have no visible tag of their own for an event handler to attach to.
+        if (is_raw_text_element(kind.token_type)
+            || matches!(kind.token_type, TokenType::Box | TokenType::Image))
+            && let Some(attribute) = attributes
+                .iter()
+                .find(|attribute| is_event_attribute(attribute.kind))
         {
             return Err(ParseError {
                 token: kind,
@@ -601,20 +602,53 @@ impl<'a> Parser<'a> {
         }
 
         // src links a file whose text replaces the body, so it only makes sense
-        // on the two raw-text elements.
+        // on the raw-text elements.
         let src = attributes
             .iter()
             .find(|attribute| attribute.kind == TokenType::Src);
-        if src.is_some() && !matches!(kind.token_type, TokenType::Script | TokenType::Style) {
+        if src.is_some() && !is_raw_text_element(kind.token_type) {
             return Err(ParseError {
                 token: kind,
                 message: format!(
-                    "src is only allowed on script and style, not {}.",
+                    "src is only allowed on script, style, or stylesheet, not {}.",
                     element_name(kind.token_type)
                 ),
             });
         }
         let has_src = src.is_some();
+
+        // A raw-text element's output is source code, not a normal HTML
+        // element, and only src changes how its content is produced. Styling
+        // attributes would have nowhere to go.
+        if is_raw_text_element(kind.token_type)
+            && let Some(attribute) = attributes
+                .iter()
+                .find(|attribute| attribute.kind != TokenType::Src)
+        {
+            return Err(ParseError {
+                token: kind,
+                message: format!(
+                    "{} is not supported on {}.",
+                    attribute_name(attribute.kind),
+                    element_name(kind.token_type)
+                ),
+            });
+        }
+
+        // box and image currently emit only their contents, so they have no
+        // element to attach an attribute to.
+        if matches!(kind.token_type, TokenType::Box | TokenType::Image)
+            && let Some(attribute) = attributes.first()
+        {
+            return Err(ParseError {
+                token: kind,
+                message: format!(
+                    "{} is not supported on {}.",
+                    attribute_name(attribute.kind),
+                    element_name(kind.token_type)
+                ),
+            });
+        }
 
         // Script and style bodies are raw JavaScript/CSS source, not HTML:
         // statements and string expressions are allowed, but nested elements
@@ -623,11 +657,13 @@ impl<'a> Parser<'a> {
         let control_elements_error = match kind.token_type {
             TokenType::Script => Some(SCRIPT_BODY_ELEMENTS_ERROR),
             TokenType::Style => Some(STYLE_BODY_ELEMENTS_ERROR),
+            TokenType::Stylesheet => Some(STYLESHEET_BODY_ELEMENTS_ERROR),
             _ => None,
         };
         let body_name = match kind.token_type {
             TokenType::Script => "script",
             TokenType::Style => "style",
+            TokenType::Stylesheet => "stylesheet",
             _ => "element",
         };
         // A linking element needs no body: `script(src = "app.js")` is complete
@@ -637,10 +673,8 @@ impl<'a> Parser<'a> {
         } else {
             // an element body builds HTML, so `return` inside it is an error
             let outer = std::mem::replace(&mut self.in_element, true);
-            let outer_raw = std::mem::replace(
-                &mut self.raw_strings,
-                matches!(kind.token_type, TokenType::Script | TokenType::Style),
-            );
+            let outer_raw =
+                std::mem::replace(&mut self.raw_strings, is_raw_text_element(kind.token_type));
             let outer_control =
                 std::mem::replace(&mut self.control_elements_error, control_elements_error);
             let children = self.control_body(body_name);
@@ -824,17 +858,16 @@ impl<'a> Parser<'a> {
         Ok(attributes)
     }
 
-    // Event attributes and src may appear at most once per element. Other
-    // attributes keep their existing behavior (for example, duplicate color
-    // declarations simply contribute two CSS declarations).
+    // Every attribute may appear at most once per element. Two values for one
+    // property would otherwise make the generated HTML depend on which one the
+    // browser happens to apply last.
     fn push_attribute(
         attributes: &mut Vec<Attribute<'static>>,
         attribute: Attribute<'static>,
     ) -> Result<(), ParseError<'a>> {
-        if (is_event_attribute(attribute.kind) || attribute.kind == TokenType::Src)
-            && attributes
-                .iter()
-                .any(|existing| existing.kind == attribute.kind)
+        if attributes
+            .iter()
+            .any(|existing| existing.kind == attribute.kind)
         {
             return Err(ParseError {
                 token: Token::new(

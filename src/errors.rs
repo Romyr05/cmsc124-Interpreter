@@ -84,9 +84,20 @@ pub enum RuntimeErrorKind {
     UnsupportedOperator,
     // ---- calls
     NotCallable,
-    WrongArgumentCount { expected: usize, got: usize },
+    WrongArgumentCount {
+        expected: usize,
+        got: usize,
+    },
     StackOverflow,
     LengthExpectsString,
+    // ---- element attributes
+    // the str is the attribute name, e.g. "padding"
+    AttributeMustBeString(&'static str),
+    AttributeMustBeNumberOrString(&'static str),
+    InvalidAttributeValue {
+        attribute: &'static str,
+        value: String,
+    },
     // ---- element bodies and linked files
     // the str is the body's element name, e.g. "script"
     ComponentInRawBody(&'static str),
@@ -94,7 +105,10 @@ pub enum RuntimeErrorKind {
     StyleBodyClosesStyle,
     SrcMustBeString,
     CannotReadFile(String),
-    LinkedFileClosesTag { path: String, tag: &'static str },
+    LinkedFileClosesTag {
+        path: String,
+        tag: &'static str,
+    },
     // the str is the event attribute name, e.g. "on_click"
     BadEventHandler(&'static str),
     // ---- render
@@ -102,7 +116,10 @@ pub enum RuntimeErrorKind {
     RenderExpectsComponent,
     // the str is the option name, e.g. "title"
     RenderOptionNotText(&'static str),
-    RenderWriteFailed { path: String, reason: String },
+    RenderWriteFailed {
+        path: String,
+        reason: String,
+    },
 }
 
 impl fmt::Display for RuntimeErrorKind {
@@ -128,6 +145,13 @@ impl fmt::Display for RuntimeErrorKind {
             }
             StackOverflow => write!(f, "Stack overflow."),
             LengthExpectsString => write!(f, "length() expects a string."),
+            AttributeMustBeString(attribute) => write!(f, "{} must be a string.", attribute),
+            AttributeMustBeNumberOrString(attribute) => {
+                write!(f, "{} must be a number or a string.", attribute)
+            }
+            InvalidAttributeValue { attribute, value } => {
+                write!(f, "Invalid value '{}' for '{}'.", value, attribute)
+            }
             ComponentInRawBody(body) => {
                 write!(f, "Components are not allowed inside a {} body.", body)
             }
