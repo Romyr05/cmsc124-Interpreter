@@ -83,6 +83,17 @@
     ```
 6. Because of that, bad escapes are checked by the parser instead of the scanner; the error shows its line once #75 lands.
 
+### Styling attributes and stylesheet
+1. `id` and `class` are emitted as escaped HTML attributes, so CSS selectors can target elements. (#99)
+    ```fmyr
+    div(id = "card", class = "panel") { text() { "Hello" } }
+    ```
+2. `align`, `padding`, `margin`, `height`, `width`, `border`, and `color` are emitted as CSS. A number becomes pixels for the length attributes; a string is written as CSS as-is. `align` accepts `start`, `center`, or `end`. A number for `border` means `<n>px solid`.
+3. Invalid attribute values are runtime errors (exit 70), and every attribute may appear at most once per element (`Duplicate attribute 'id'.`, exit 65).
+4. `box` and `image` reject attributes because they emit only their contents; `script`, `style`, and `stylesheet` accept only `src`.
+5. `stylesheet() { ... }` is an alias for `style() { ... }`: both collect CSS into `<head>` and support `src`.
+6. Text inside `box` and `image` is HTML-escaped like other element text. (#87)
+
 ### String interpolation
 1. `${name}` inside a string inserts a variable's value. Only a variable name is allowed inside. (#102)
     ```

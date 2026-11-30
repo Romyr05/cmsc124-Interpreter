@@ -1,11 +1,13 @@
 ### Components
-box, button, text, image, script
+box, button, div, image, par, script, style, stylesheet, text
+
+`stylesheet` is an alias for `style`; both collect CSS into `<head>`.
 
 ### Styling
-align, padding, margin, width, height, color, background, border, font
+align, padding, margin, width, height, color, border, id, class, src
 
-### Interactivitiy
-on_click, on_hover
+### Interactivity
+on_click
 
 ### Control
-if, else, for, while
+const, else, function, if, let, return, while

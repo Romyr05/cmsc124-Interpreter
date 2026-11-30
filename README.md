@@ -59,21 +59,23 @@ Program output goes to stdout; diagnostics go to stderr.
 #### Components
 
 The parser recognizes `div`, `text`, `par`, `button`, `box`, `image`, `script`,
-and `style`. `div`, `text`, `par`, `button`, `script`, and `style` render tags;
-`box` and `image` currently emit only their contents. The broader component
-catalog below includes planned features; entries beyond those eight are not
-recognized as element keywords yet.
+`style`, and `stylesheet`. `div`, `text`, `par`, `button`, `script`, and `style`
+render tags; `stylesheet` is an alias for `style`, and both collect CSS into
+`<head>`. `box` and `image` currently emit only their contents. The broader
+component catalog below includes planned features; entries beyond those nine are
+not recognized as element keywords yet.
 
 | Keyword | function |
 |---|---|
 | `div` | container component, wraps other components |
-| `text` | heading rendered as `<h1>`, with optional text color |
-| `button` | static HTML button; event handlers are planned |
-| `box` | similar to div but predetermined height and width |
+| `text` | heading rendered as `<h1>` |
+| `button` | HTML button, optionally with an `on_click` handler |
+| `box` | similar to div but predetermined height and width; currently emits only its contents |
 | `image` | parsed element; image rendering is planned |
 | `par` | paragraph rendered as `<p>` |
 | `script` | JavaScript, written in the body or linked with `src`, placed at the end of `<body>` |
 | `style` | CSS, written in the body or linked with `src`, placed in `<head>` |
+| `stylesheet` | alias for `style`; CSS written in the body or linked with `src` |
 | `input` | text entry field |
 | `checkbox` | boolean toggle component |
 | `radio` | single-select option among a group |
@@ -88,29 +90,38 @@ recognized as element keywords yet.
 
 #### Attributes
 
-These names are reserved attribute keywords. Only `color` and `on_click` currently
-change the rendered tags; `color` sets CSS text color and `on_click` attaches an
-inline JavaScript click handler. Other attributes are parsed but ignored by the
-HTML generator.
+These names are reserved attribute keywords. Attributes are evaluated in the
+enclosing scope, before the element body runs, and appear only on elements that
+emit a tag (`div`, `text`, `par`, `button`). `box` and `image` emit only their
+contents, so they reject attributes; `script`, `style`, and `stylesheet` accept
+only `src`. Every attribute may appear at most once per element
+(`Duplicate attribute 'id'.`, exit 65).
+
 | Keyword | function |
 |---|---|
-| `id` | id attribute, uniquely identifies a component
-| `class` | class attribute, identifies common components
-| `color` | CSS text color, computed from an expression in the enclosing scope
+| `id` | HTML `id` attribute; requires a string, escaped for the attribute
+| `class` | HTML `class` attribute; requires a string, escaped for the attribute
+| `color` | CSS `color`; requires a string, such as `"blue"` or `"#336699"`
+| `align` | CSS `text-align`; one of `start`, `center`, or `end`
+| `padding` | CSS `padding`; a number becomes pixels, or a raw CSS string such as `"1rem 2rem"`
+| `margin` | CSS `margin`; like `padding`, but a negative number is allowed
+| `height` | CSS `height`; a number becomes pixels, or a raw CSS string such as `"50%"`
+| `width` | CSS `width`; a number becomes pixels, or a raw CSS string such as `"50%"`
+| `border` | CSS `border`; a number means `<n>px solid`, or a raw string such as `"1px dashed red"`
 | `on_click` | inline JavaScript click handler, from a string or script component
-| `src` | on `script` and `style` only: a file whose text is inlined as the element's content
-| `align` | align style attribute, can be set to start, center, end
-| `padding` | padding style attribute, can be set to integer values
-| `margin` | margin style attribute, can be set to integer values
-| `height` | height style attribute, can be set to integer values
-| `width` | width style attribute, can be set to integer values
-| `border` | border style attribute, can be set to integer values
+| `src` | on `script`, `style`, and `stylesheet`: a file whose text is inlined as the element's content
+
+Invalid values are runtime errors (exit 70). A length or border rejects
+`NaN`, `inf`, a negative number where CSS does not allow one, and an empty
+string. A string value is written as written; it is not parsed or validated as
+CSS. Numbers use the normal value-printing rules, so `10` becomes `10px` and
+`2.5` becomes `2.5px`.
 
 
 ## Events
 
 `on_click` is implemented as an attribute that emits an inline `onclick` handler.
-The remaining event handlers, functions, and `return` are still planned features.
+The remaining event handlers are still planned features.
 
 | Keyword | Function |
 |---|---|
@@ -120,8 +131,6 @@ The remaining event handlers, functions, and `return` are still planned features
 | `on_submit` | runs a function on form submission (planned) |
 | `on_focus` | runs a function when component gains focus (planned) |
 | `on_blur` | runs a function when component loses focus (planned) |
-| `function` | defines a function (planned) |
-| `return` | returns a value from a function (planned) |
 
 ### Operators
 
@@ -230,7 +239,8 @@ block       -> "{" ( blockStmt | NEWLINE )* "}"
 blockStmt   -> element | ifStmt | whileStmt | letDecl | constDecl | funDecl
              | returnStmt | assignment | exprStmt
                                          # element: not in a function, script,
-                                         # or style body, or an if/while inside one
+                                         # style, or stylesheet body, or an
+                                         # if/while inside one
 
 letDecl     -> "let" IDENTIFIER ( "=" expression )?
 constDecl   -> "const" IDENTIFIER "=" expression
@@ -244,9 +254,10 @@ assignment  -> IDENTIFIER "=" expression
 exprStmt    -> expression
 
 element     -> ELEMENT "(" attributes? ")" "{" body "}"
-             | ( "script" | "style" ) "(" attributes ")"   # only when attributes include src
+             | ( "script" | "style" | "stylesheet" ) "(" attributes ")"
+                                         # only when attributes include src
 ELEMENT     -> "button" | "box" | "text" | "image" | "div" | "par" | "script"
-             | "style"
+             | "style" | "stylesheet"
 attributes  -> attribute ( "," attribute )*
 attribute   -> ATTRIBUTE "=" expression
 ATTRIBUTE   -> "id" | "class" | "align" | "padding" | "margin"
@@ -514,7 +525,7 @@ pass it to `render`.
   conditional or repeated JavaScript, accumulate it in a string variable and expose
   that variable as the final expression.
 - `src` links a JavaScript file instead of writing it in the body; see
-  [src](#src). Other non-event attributes are parsed but ignored.
+  [src](#src). `src` is the only attribute allowed here.
 - Strings written inside the body are raw JavaScript (#59): backslashes reach the
   browser unchanged, so `"console.log('a\nb')"` and `"let re = /\d+/"` work as
   typed, and no escape is rejected. Only `\"` becomes `"`, because a Framyr string
@@ -523,32 +534,36 @@ pass it to `render`.
   outside (`let js = "a\nb"`) was decoded where it was written. A literal
   `</script>` in the JavaScript closes the HTML tag early; it is not escaped.
 
-### style
+### style and stylesheet
 
-- Syntax: `style() { ... }`, usable anywhere an element is allowed. The body is
-  raw CSS, with the same rules as a `script` body: strings written in it stay raw
-  (CSS escapes such as `\201C` are kept), expression values are inserted
-  without escaping and separated by newlines, nested elements are a parse error
-  (`Elements are not allowed inside a style body`), and a component value used
-  as a direct expression is a runtime error.
+- Syntax: `style() { ... }` or `stylesheet() { ... }`. The two names are
+  aliases for the same CSS component and are usable anywhere an element is
+  allowed. The body is raw CSS, with the same rules as a `script` body: strings
+  written in it stay raw (CSS escapes such as `\201C` are kept), expression
+  values are inserted without escaping and separated by newlines, nested
+  elements are a parse error (`Elements are not allowed inside a style body` or
+  `...stylesheet body`), and a component value used as a direct expression is a
+  runtime error.
 - Placement: every style is collected into `<head>`, wherever it is written, so
   the browser applies it before drawing the page.
 - A body containing `</style` (any letter case) is a runtime error (exit 70):
   `Style body contains '</style>', which would end the style early.` Unlike a
   script's `</script`, CSS has no escape that works everywhere, so it is
   rejected. A linked file follows the same rule (see src).
-- A style is a component value like any element: `let theme = style() { "..." }`
+- A style is a component value like any element: `let theme = stylesheet() { "..." }`
   then using `theme` inside an element adds its CSS to `<head>`. Reusing the
   same component twice adds its CSS twice.
-- `on_click` is rejected on `style` (no visible tag to attach to).
-- `style` is a keyword, so it cannot be a binding name.
+- `on_click` is rejected on `style` and `stylesheet` (no visible tag to attach
+  to).
+- `style` and `stylesheet` are keywords, so they cannot be binding names.
 
 ### src
 
-- Syntax: `script(src = expression)` or `style(src = expression)`. With `src`
-  the `{ }` may be left out, since the element only links a file; an empty
-  `{ }` is also accepted. Without `src`, the body is the content and `{ }` is
-  required (`Expected '{' to start style body`, exit 65).
+- Syntax: `script(src = expression)`, `style(src = expression)`, or
+  `stylesheet(src = expression)`. With `src` the `{ }` may be left out, since
+  the element only links a file; an empty `{ }` is also accepted. Without
+  `src`, the body is the content and `{ }` is required
+  (`Expected '{' to start style body`, exit 65).
 - Content rule: `src` and no body reads the file; no `src` uses the body; `src`
   together with a non-empty body is a parse error (exit 65), to avoid deciding
   which one wins: `script with src must have an empty body.`
@@ -566,9 +581,10 @@ pass it to `render`.
   script). A linked style containing `</style` (any letter case) is a runtime
   error (exit 70), because the inlined CSS would end the block early and CSS has
   no matching escape: `File 'x.css' contains '</style>', which cannot be inlined.`
-- `src` is allowed only on `script` and `style`; elsewhere it is a parse error:
-  `src is only allowed on script and style, not div.` A second `src` on the same
-  element is a parse error: `Duplicate attribute 'src'.`
+- `src` is allowed only on `script`, `style`, and `stylesheet`; elsewhere it is
+  a parse error: `src is only allowed on script, style, or stylesheet, not div.`
+  A second `src` on the same element is a parse error:
+  `Duplicate attribute 'src'.`
 - A script component with `src` stores the file's JavaScript, so it can also be
   an `on_click` handler: `let h = script(src = "handler.js")`.
 - Example: `tests/lab5/render/linked_assets.fmyr` writes
@@ -580,8 +596,9 @@ pass it to `render`.
 ### on_click
 
 - Syntax: `button(on_click = expression) { ... }`. It is also allowed on `div`,
-  `text`, and `par`. `box`, `image`, and `script` currently reject it because
-  they do not emit an element tag for the handler to attach to.
+  `text`, and `par`. `box`, `image`, `script`, `style`, and `stylesheet`
+  currently reject it because they have no normal element tag for the handler
+  to attach to.
 - The expression is evaluated in the enclosing scope before the element body
   runs, like `color`. It must produce either:
   - a string, used directly as JavaScript source, or
@@ -624,8 +641,8 @@ pass it to `render`.
   `event` is available. Framyr variables are evaluated at build time, so their
   values are baked into the generated JavaScript. Use JavaScript variables for
   state that changes while the page is open.
-- Functions and closures are still not implemented. Inline handlers may be
-  blocked by a strict Content Security Policy (see Known limitations).
+- Inline handlers may be blocked by a strict Content Security Policy (see Known
+  limitations).
 
 ### Truthiness
 
@@ -739,7 +756,7 @@ The scope tests provide concrete traces:
 - `if (condition) { ... } else { ... }`: parentheses and braces are required. The condition uses the truthiness rule above, and only the chosen branch runs; the other branch is never evaluated. `else` is optional: with no `else`, a falsey condition does nothing. `else if (...) { ... }` chains another condition.
 - `else` goes on the same line as the closing `}` (`} else {`), because the newline after `}` ends the `if` statement.
 - Each branch body is its own scope, like an element body: a `let` inside it disappears when the branch ends, and assignment can update outer bindings.
-- Branch and loop bodies may hold elements (#98). Inside an element body, an element in an `if`/`while` adds its HTML to that element, at the position of the `if`/`while` and in source order; a `while` adds its elements once per iteration. At top level, an element in an `if`/`while` prints its page the same way a top-level element does. Inside a function, script, or style body, an element in an `if`/`while` is still a parse error (exit 65), the same rule as the body itself.
+- Branch and loop bodies may hold elements (#98). Inside an element body, an element in an `if`/`while` adds its HTML to that element, at the position of the `if`/`while` and in source order; a `while` adds its elements once per iteration. At top level, an element in an `if`/`while` prints its page the same way a top-level element does. Inside a function, script, style, or stylesheet body, an element in an `if`/`while` is still a parse error (exit 65), the same rule as the body itself.
 
   ```text
   div() {
@@ -814,7 +831,7 @@ tracked in issue #74.
 | tests/lab2 | Parser | sidecar | `--parse` |
 | tests/lab3 | Evaluator | inline | `--eval` |
 | tests/lab4 | Context | inline | none |
-| tests/lab5 | Control flow, render options, script and style elements, linked files, components, and on_click | inline | none |
+| tests/lab5 | Control flow, render options, script/style/stylesheet elements, linked files, attributes, components, and on_click | inline | none |
 
 
 Parser recovery cases run through the same annotated file harness in
@@ -876,12 +893,12 @@ unless it has an `on_click` handler; JavaScript behavior can also be added with 
 nested `script` element.
 
 `div`, `text`, `par`, and `button` generate HTML tags (`div`, `h1`, `p`, and
-`button`). Their `color` expressions are evaluated in the enclosing scope before
-the body runs, converted using the normal value-printing rules, and escaped for an
-HTML style attribute. Text content is also escaped. CSS interprets the resulting
-color value. `on_click` expressions are also evaluated before the body and emit
-an inline handler. Other attributes currently parse but do not affect generated
-HTML; `box` and `image` currently emit only their contents.
+`button`). Their attributes are evaluated in the enclosing scope before the body
+runs and escaped for the generated HTML. `color` must be a string, and the CSS
+interprets it. Text content is also escaped. `on_click` expressions are also
+evaluated before the body and emit an inline handler. See
+[Attributes](#attributes) for the full list and value rules; `box` and `image`
+currently emit only their contents and reject attributes.
 
 Run [examples/interactive.fmyr](examples/interactive.fmyr) to see document
 options, component values, and `on_click` together:
@@ -951,13 +968,14 @@ would each need a larger evaluation model, so they remain future work.
 
 - REPL submissions must be complete on one line (#74).
 - Parser diagnostics currently lack line numbers (#75).
-- Only `color` affects element styling; `on_click` emits a behavior attribute;
-  the other parsed attributes are ignored.
-- `box` and `image` currently emit only their contents. Additional components,
-  functions, closures, and the remaining events remain planned features.
+- `id`, `class`, `color`, `align`, `padding`, `margin`, `height`, `width`, and
+  `border` affect elements that emit a tag. `box` and `image` currently emit only
+  their contents and reject attributes. Additional components and the remaining
+  events remain planned features.
 - `on_click` only accepts a JavaScript string or a script component. There are no
-  Framyr function handlers yet, and `box`, `image`, and `script` reject the
-  attribute. Inline handlers may be blocked by a strict Content Security Policy.
+  Framyr function handlers yet, and `box`, `image`, `script`, `style`, and
+  `stylesheet` reject the attribute. Inline handlers may be blocked by a strict
+  Content Security Policy.
 - Component values are eager HTML snapshots, not lazy templates. Reusing one does
   not re-run its body or update it after outer bindings change. There are no
   component props or closures yet.
@@ -971,10 +989,10 @@ would each need a larger evaluation model, so they remain future work.
 - Direct element statements are still rejected inside `if`/`while` and script
   bodies; element expressions may be used there as values. Component values used
   as script expressions are a runtime error.
-- `script` and `style` content written in the body is emitted raw; a literal
-  closing tag in it is not escaped. Linked files are checked for their closing
-  tag instead. Non-event attributes other than `src` are parsed but ignored;
-  event attributes on `script` and `style` are rejected.
+- `script`, `style`, and `stylesheet` content written in the body is emitted raw;
+  a literal closing tag in it is not escaped. Linked files are checked for their
+  closing tag instead. Only `src` is allowed on these elements; other attributes
+  and event attributes are rejected.
 - `src` inlines files; it never emits `<script src>` or `<link>` tags, so
   remote URLs are not supported.
 - Extremely deep expressions can overflow the host stack (#53).
@@ -988,7 +1006,8 @@ would each need a larger evaluation model, so they remain future work.
 | 1PR1 | defined valid tokens and operators (ie. Grammars) |
 | 1PR2 | expanded on keywords and allowed tokenizer to detect them |
 | Lab 4 | Mutable bindings, lexical body scopes, explicit printing, file execution, and scoped button colors. |
-| Lab 5 | `render(element, title = ..., lang = ...)` customizes the document wrapper and ends interpretation; `script() {}` embeds raw JavaScript; `style() {}` embeds CSS into `<head>`; `src` inlines linked `.js`/`.css` files; all scripts move to the end of `<body>`. |
+| Lab 5 | `render(element, title = ..., lang = ...)` customizes the document wrapper and ends interpretation; `script() {}` embeds raw JavaScript; `style() {}` and `stylesheet() {}` embed CSS into `<head>`; `src` inlines linked `.js`/`.css` files; all scripts move to the end of `<body>`. |
 | Components | Element literals are expressions; `let`/assignment can bind any component; component values are inserted raw as children; `render` accepts an element or component variable; script components retain raw JavaScript. |
 | Events | `on_click = <string or script component>` emits an inline `onclick` handler on `button`, `div`, `text`, and `par`. |
+| Styling | `id` and `class` emit HTML attributes; `align`, `padding`, `margin`, `height`, `width`, `border`, and `color` emit CSS; numbers become pixels for lengths. Added `stylesheet()` as an alias for `style()`. |
 | Functions | `function` declarations and expressions, calls with arity checks, `return`, lexical scope with closures that capture variables, a 1000-call depth limit, and natives `print`, `to_string`, `length`, `type_of` (`print` is now a native call, not a statement). |

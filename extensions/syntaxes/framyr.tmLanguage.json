@@ -71,7 +71,7 @@
     },
     "elements": {
       "name": "entity.name.tag.framyr",
-      "match": "\\b(div|text|par|button|box|image|script|style)\\b"
+      "match": "\\b(div|text|par|button|box|image|script|style|stylesheet)\\b"
     },
     "attributes": {
       "name": "entity.other.attribute-name.framyr",
