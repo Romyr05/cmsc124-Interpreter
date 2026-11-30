@@ -68,7 +68,7 @@ recognized as element keywords yet.
 |---|---|
 | `div` | container component, wraps other components |
 | `text` | heading rendered as `<h1>`, with optional text color |
-| `button` | static HTML button; event handlers are planned |
+| `button` | HTML button; `on_click` attaches a click handler |
 | `box` | similar to div but predetermined height and width |
 | `image` | parsed element; image rendering is planned |
 | `par` | paragraph rendered as `<p>` |
@@ -92,6 +92,7 @@ These names are reserved attribute keywords. Only `color` and `on_click` current
 change the rendered tags; `color` sets CSS text color and `on_click` attaches an
 inline JavaScript click handler. Other attributes are parsed but ignored by the
 HTML generator.
+
 | Keyword | function |
 |---|---|
 | `id` | id attribute, uniquely identifies a component
@@ -110,7 +111,7 @@ HTML generator.
 ## Events
 
 `on_click` is implemented as an attribute that emits an inline `onclick` handler.
-The remaining event handlers, functions, and `return` are still planned features.
+The remaining event handlers are planned features.
 
 | Keyword | Function |
 |---|---|
@@ -120,8 +121,6 @@ The remaining event handlers, functions, and `return` are still planned features
 | `on_submit` | runs a function on form submission (planned) |
 | `on_focus` | runs a function when component gains focus (planned) |
 | `on_blur` | runs a function when component loses focus (planned) |
-| `function` | defines a function (planned) |
-| `return` | returns a value from a function (planned) |
 
 ### Operators
 
@@ -145,8 +144,7 @@ expression operator.
 | Kind | Syntax | Produces |
 |---|---|---|
 | number | e.g. `42`, `3.14` | Numeric value (int or float, `Token::Number`) |
-| string | double-quoted, e.g. `"hello"`; literal newlines allowed; escapes `\"` `\` `
-` `	` `\$` are decoded, any other escape is a syntax error (exit 65); `${name}` inserts a variable (see below). Inside a `script`/`style` body, strings stay raw and have no `${ }` (see script) | String value |
+| string | double-quoted, e.g. `"hello"`; literal newlines allowed; escapes `\"` `\\` `\n` `\t` `\$` are decoded, any other escape is a syntax error (exit 65); `${name}` inserts a variable (see below). Inside a `script`/`style` body, strings stay raw and have no `${ }` (see script) | String value |
 | boolean | `true`, `false` | Boolean value (`Token::Boolean`) |
 | null | `null` | Absence-of-value / null reference (`Token::Null`) |
 
@@ -201,7 +199,7 @@ limit.
 For `print("Hello, world!")`, `--tokenize` includes:
 
 ```text
-Token { token_type: Print, lexeme: "print", line: 1 }
+Token { token_type: Identifier, lexeme: "print", line: 1 }
 ```
 
 Each token reports its enum kind, lexeme, and one-based source line. A string's
@@ -389,20 +387,8 @@ div() {
   after the binding does not update the stored HTML.
 - `let` and assignment share the same rule, so a component can be replaced
   later with `card = text() { "New" }`.
-- Element expressions can be used inside `if`/`while` statement bodies even
-  though direct element statements there are still rejected. This allows
-  conditional component construction:
-
-  ```
-  let label
-  if (score > 50) {
-    label = text() { "Pass" }
-  } else {
-    label = text() { "Fail" }
-  }
-  div() { label }
-  ```
-
+- Elements can be written directly inside `if`/`while` bodies, including inside
+  an element body (see Control flow and functions).
 - A script component keeps its raw JavaScript. Used as a child it emits a
   `<script>` element:
 
@@ -411,8 +397,7 @@ div() {
   div() { helper }
   ```
 
-  The raw body is also what event handlers will use once `on_click` is
-  implemented.
+  The raw body is also what `on_click` uses when the component is a handler.
 
 A bare component expression at top level follows the normal expression rule: in
 plain file execution its value is computed and discarded, while `--eval` and the
@@ -503,7 +488,7 @@ pass it to `render`.
 - A script is also a component value: `let helper = script() { "..." }` stores its
   raw JavaScript body. Using `helper` as a child emits `<script>...</script>`;
   `render(helper)` renders it as the document body. The raw body is retained so
-  event handlers can use it later.
+  it can also be an `on_click` handler.
 - Script bodies may contain `let`, assignment, `print`, `if`, and `while`, but
   nested elements are a parse error (exit 65). Using a component value as a
   direct script expression is a runtime error because it would insert HTML into
@@ -521,7 +506,7 @@ pass it to `render`.
   can't hold a `"` any other way (single quotes work too). Literal newlines are
   allowed. The raw rule is for strings written in the body only: a string bound
   outside (`let js = "a\nb"`) was decoded where it was written. A literal
-  `</script>` in the JavaScript closes the HTML tag early; it is not escaped.
+  `</script>` in the JavaScript is escaped as described above.
 
 ### style
 
@@ -624,8 +609,8 @@ pass it to `render`.
   `event` is available. Framyr variables are evaluated at build time, so their
   values are baked into the generated JavaScript. Use JavaScript variables for
   state that changes while the page is open.
-- Functions and closures are still not implemented. Inline handlers may be
-  blocked by a strict Content Security Policy (see Known limitations).
+- A Framyr function is not a valid handler (runtime error: `on_click handler
+  must be a string or a script component.`). Inline handlers may be blocked by a strict Content Security Policy (see Known limitations).
 
 ### Truthiness
 
@@ -944,8 +929,8 @@ the REPL; the entry point only selects whether bare values are displayed.
 Element literals are expressions that render eagerly to component values. This
 keeps `Value` owned (no borrowed ASTs or source lifetimes), makes reuse a simple
 HTML fragment insertion, and matches the imperative rule that a `let` initializer
-is evaluated when the `let` runs. Lazy templates, component props, and closures
-would each need a larger evaluation model, so they remain future work.
+is evaluated when the `let` runs. Parameterized components are ordinary functions
+that return an element, so they need no separate template model.
 
 ## Known limitations
 
@@ -953,14 +938,14 @@ would each need a larger evaluation model, so they remain future work.
 - Parser diagnostics currently lack line numbers (#75).
 - Only `color` affects element styling; `on_click` emits a behavior attribute;
   the other parsed attributes are ignored.
-- `box` and `image` currently emit only their contents. Additional components,
-  functions, closures, and the remaining events remain planned features.
-- `on_click` only accepts a JavaScript string or a script component. There are no
-  Framyr function handlers yet, and `box`, `image`, and `script` reject the
-  attribute. Inline handlers may be blocked by a strict Content Security Policy.
+- `box` and `image` currently emit only their contents. Additional components and
+  the remaining events remain planned features.
+- `on_click` only accepts a JavaScript string or a script component, not a Framyr
+  function, and `box`, `image`, and `script` reject the attribute. Inline handlers
+  may be blocked by a strict Content Security Policy.
 - Component values are eager HTML snapshots, not lazy templates. Reusing one does
-  not re-run its body or update it after outer bindings change. There are no
-  component props or closures yet.
+  not re-run its body or update it after outer bindings change; call a function
+  that returns the element to build a fresh one.
 - A bare component expression at top level is still a bare expression: plain file
   execution computes and discards it. Use the component inside an element body or
   pass it to `render`.
@@ -968,16 +953,13 @@ would each need a larger evaluation model, so they remain future work.
   the REPL. Its first argument must evaluate to a component value. It overwrites
   an existing sibling `.html` file. Its document options are limited to `title`
   and `lang`.
-- Direct element statements are still rejected inside `if`/`while` and script
-  bodies; element expressions may be used there as values. Component values used
-  as script expressions are a runtime error.
-- `script` and `style` content written in the body is emitted raw; a literal
-  closing tag in it is not escaped. Linked files are checked for their closing
-  tag instead. Non-event attributes other than `src` are parsed but ignored;
+- Elements are rejected inside function, script, and style bodies. Component
+  values used as script expressions are a runtime error.
+- `script` and `style` content is emitted raw. A `</script` in a script is
+  escaped as `<\/script`; a `</style` in a style is a runtime error. Non-event attributes other than `src` are parsed but ignored;
   event attributes on `script` and `style` are rejected.
 - `src` inlines files; it never emits `<script src>` or `<link>` tags, so
   remote URLs are not supported.
-- Extremely deep expressions can overflow the host stack (#53).
 
 ## Changelog
 
