@@ -394,7 +394,7 @@ Inside `pkg/` (after `wasm-pack build --target web`):
 |---|---|---|---|
 | `framyr_bg.wasm` | ~207 KB | **the interpreter itself**, compiled | **yes** |
 | `framyr.js` | ~10 KB | JS glue: `init()`, `run()`, the `RunResult` class, string copying | **yes** |
-| `framyr.d.ts` | ~2 KB | TypeScript types for `framyr.js` | only if the site uses TypeScript |
+| `framyr.d.ts` | ~2 KB | TypeScript types for `framyr.js` | **yes**: the site is TypeScript |
 | `framyr_bg.wasm.d.ts` | ~1 KB | types for the raw exports | no |
 | `package.json` | | makes `pkg/` an npm package (name is `rust`, from Cargo) | only for the npm route |
 | `README.md` | ~59 KB | a copy of this repo's README, for npm | no |
@@ -431,138 +431,135 @@ limit and reports the clean `Stack overflow.` error instead of crashing.
 ### The idea
 
 The website repo never needs the Rust source. It needs the **built output**:
-`framyr.js` + `framyr_bg.wasm`. You use them the way you use any library:
+`framyr.js` + `framyr_bg.wasm` (+ `framyr.d.ts` for types). You use them the way you use any library:
 you don't put your site inside React's repo, you install React's built files.
 
 Why not let Vercel build it? Vercel's build machines have Node, not Rust, so
 they cannot run `wasm-pack`. The `.wasm` has to be built here (or by a GitHub
 Action) and handed over.
 
-### Option 1: copy by hand (start here)
+### How the files get there: the sync workflow
+
+The website is `d3nzus/framyr-site` (Vite + React + TypeScript), deployed to
+framyr.vercel.app. `.github/workflows/sync-playground.yml` in this repo keeps it
+up to date:
+
+1. Runs when `lab-tests` passes on `main` (or by hand from the Actions tab).
+2. Builds with `wasm-pack build --target web`.
+3. Checks out the website repo using the `WEBSITE_TOKEN` secret (a classic
+   token with the `public_repo` scope, from a collaborator on that repo).
+4. **Deletes `src/framyr-wasm/` entirely**, then copies in `framyr.js`,
+   `framyr_bg.wasm`, and `framyr.d.ts`. Deleting first means a file the build
+   stops producing cannot linger. (It also removes `public/framyr/`, the
+   files' first location.)
+5. Commits and pushes if anything changed. Vercel sees the push and redeploys.
+
+**`src/framyr-wasm/` is generated: never put hand-written files in it**, because the
+next sync deletes them. The playground's own code goes next to it, e.g. in
+`src/playground/`.
+
+Why `src/` and not `public/`:
+
+- The site's `tsconfig.json` only includes `src`, so `framyr.d.ts` is read
+  only from there. That type-checks `run()` and `RunResult` during the site's
+  `npm run build` (`tsc --noEmit && vite build`).
+- Vite bundles what `src/` imports. It sees `new URL('framyr_bg.wasm',
+  import.meta.url)` inside `framyr.js`, copies the wasm into `dist/assets/` with
+  a content hash in its name (`framyr_bg-C1DwHltD.wasm`), and rewrites the URL.
+  Files in `public/` are served as-is and cannot be imported from `src/` code.
+
+To do the same by hand (e.g. to test a local interpreter change):
 
 ```sh
-# 1. in this repo: build
-cd ~/CODING/Requirements/rust
 wasm-pack build --target web
-
-# 2. copy the two files the site needs (pick the folder for your framework, see below)
-mkdir -p <website-repo>/public/framyr
-cp pkg/framyr.js pkg/framyr_bg.wasm <website-repo>/public/framyr/
-
-# 3. in the website repo: commit them like any other asset
-cd <website-repo>
-git add public/framyr
-git commit -m "Update Framyr wasm build"
+rm -rf <website-repo>/src/framyr-wasm && mkdir -p <website-repo>/src/framyr-wasm
+cp pkg/framyr.js pkg/framyr_bg.wasm pkg/framyr.d.ts <website-repo>/src/framyr-wasm/
 ```
 
-When the interpreter changes, repeat 1–3. Committing a build output is normally
-avoided, but here it is reasonable: Vercel cannot regenerate it, and it is two
-files.
-
-Where to put them depends on the website's framework (I have not seen that repo):
-
-- **Plain HTML / Vite:** `public/framyr/` works; everything in `public/` is
-  served as-is at `/framyr/...`.
-- **Next.js:** `public/framyr/` also works, but importing JS from `public/`
-  inside React code can fight the bundler. The worker approach below avoids
-  that. Tell me the framework and I'll write the exact setup.
-
-### Option 3 (chosen): a GitHub Action copies the build into the website repo
-
-`.github/workflows/sync-playground.yml` automates option 1: when `lab-tests`
-passes on `main`, it builds the wasm, copies `framyr.js` and `framyr_bg.wasm`
-into the website repo, and pushes. Vercel then redeploys. It needs a token
-saved as the `WEBSITE_TOKEN` secret in this repo, one that can push to the website repo, and
-the three `TODO` values at the top of the workflow filled in. If the build
-output did not change (e.g. a docs-only commit), it pushes nothing.
-
-### Option 2: npm package (not chosen)
-
-A GitHub Action in this repo runs `wasm-pack build` on every push to `main`,
-then `wasm-pack publish` (or GitHub Packages). The website does
-`npm install <package-name>`, and updating it is a version bump. Extra setup:
-rename the package (it would publish as `rust`), add `description`, `license`,
-`repository` to `Cargo.toml`, and an npm token in GitHub secrets. Not worth it
-until the hand copy gets annoying.
+The npm package route was considered and not chosen: it needs an npm account,
+a package name, a version bump per release, and Dependabot to reach the site.
 
 ### The website code
 
-Three pieces. This is plain JavaScript; adapt it to your framework.
+Three pieces, in TypeScript for the Vite site. A simpler version of (a) (no
+`try`/`catch`) and the `new Worker(new URL(...))` line from (b) were run in the
+site's real build (`npm run build`) and in headless Chromium: `print("hello from wasm")`
+plus a `render` came back as `{ html: "<!DOCTYPE html>…<h1>Hi</h1>…",
+output: "hello from wasm\n", error: null }`.
 
-**(a) A Web Worker that owns the interpreter: `public/framyr/worker.js`.**
+**(a) A Web Worker that owns the interpreter: `src/playground/framyr.worker.ts`.**
 A *Web Worker* is JavaScript running on a separate thread. If a program loops
 forever (`while (true) {}`), only the worker freezes, and the page can kill it.
 Without a worker, an infinite loop freezes the whole tab.
 
-```js
+```ts
 // Runs Framyr off the main thread so an infinite loop cannot freeze the page.
-import init, { run } from "./framyr.js";
+import init, { run } from '../framyr-wasm/framyr.js'
 
-const ready = init(); // fetches and compiles framyr_bg.wasm once
+export type RunMessage = { html: string | null; output: string; error: string | null }
 
-self.onmessage = async (event) => {
-  await ready;
+const ready = init() // fetches and compiles framyr_bg.wasm once
+
+self.onmessage = async (event: MessageEvent<string>) => {
+  await ready
+  let message: RunMessage
   try {
-    const result = run(event.data);
+    const result = run(event.data)
     // read everything out of wasm memory, then release it
-    const message = {
+    message = {
       html: result.html ?? null,
       output: result.output,
       error: result.error ?? null,
-    };
-    result.free();
-    self.postMessage(message);
+    }
+    result.free()
   } catch (crash) {
     // a Rust panic surfaces here as a JS exception; it is a bug in the interpreter
-    self.postMessage({ html: null, output: "", error: `Interpreter crashed: ${crash}` });
+    message = { html: null, output: '', error: `Interpreter crashed: ${crash}` }
   }
-};
+  self.postMessage(message)
+}
 ```
 
-`init()` without arguments finds `framyr_bg.wasm` next to `framyr.js` (the
-glue uses `new URL('framyr_bg.wasm', import.meta.url)`), which is why the two
-files go in the same folder.
+The import says `framyr.js`, but TypeScript reads the types from
+`framyr.d.ts` beside it, so `result.ouput` (typo) fails the build.
 
 **(b) The page logic: start the worker, send code, enforce a time limit.**
 
-```js
-const TIME_LIMIT_MS = 3000;
-let worker = startWorker();
+```ts
+import type { RunMessage } from './framyr.worker'
 
-function startWorker() {
-  return new Worker("/framyr/worker.js", { type: "module" });
+const TIME_LIMIT_MS = 3000
+
+// Vite turns this into a separate bundled worker file
+function startWorker(): Worker {
+  return new Worker(new URL('./framyr.worker.ts', import.meta.url), { type: 'module' })
 }
 
-function runCode(source, show) {
+let worker = startWorker()
+
+export function runCode(source: string, show: (message: RunMessage) => void) {
   const timer = setTimeout(() => {
-    worker.terminate();        // kill the stuck run
-    worker = startWorker();    // fresh interpreter for next time
-    show({ html: null, output: "", error: "Stopped: the program ran longer than 3 seconds." });
-  }, TIME_LIMIT_MS);
+    worker.terminate()       // kill the stuck run
+    worker = startWorker()   // fresh interpreter for next time
+    show({ html: null, output: '', error: 'Stopped: the program ran longer than 3 seconds.' })
+  }, TIME_LIMIT_MS)
 
-  worker.onmessage = (event) => {
-    clearTimeout(timer);
-    show(event.data);
-  };
-  worker.postMessage(source);
+  worker.onmessage = (event: MessageEvent<RunMessage>) => {
+    clearTimeout(timer)
+    show(event.data)
+  }
+  worker.postMessage(source)
 }
 ```
 
-**(c) Showing the result: a sandboxed iframe.**
+**(c) Showing the result: a sandboxed iframe.** In React, roughly:
 
-```html
-<iframe id="preview" sandbox="allow-scripts allow-modals"></iframe>
-<pre id="console"></pre>
+```tsx
+<iframe sandbox="allow-scripts allow-modals" srcDoc={result.html ?? ''} />
+<pre>{result.output}{result.error}</pre>
 ```
 
-```js
-function show({ html, output, error }) {
-  document.getElementById("console").textContent = output + (error ?? "");
-  if (html) document.getElementById("preview").srcdoc = html;
-}
-```
-
-- `srcdoc` puts an HTML string straight into the iframe; no file needed.
+- `srcDoc` puts an HTML string straight into the iframe; no file needed.
 - `sandbox` puts the iframe's content in a **separate, untrusted origin**, so a
   visitor's `script` / `on_click` code cannot read your site's cookies or
   change your page. `allow-scripts` lets their JS run at all;
@@ -570,19 +567,11 @@ function show({ html, output, error }) {
   uses it). **Never add `allow-same-origin` together with `allow-scripts`**:
   that combination lets the iframe remove its own sandbox.
 
-### Trying it locally before Vercel
+### Trying it locally
 
-ES modules and workers do not load from `file://`. Serve the folder over HTTP:
-
-```sh
-cd <website-repo>/public    # or wherever the page and framyr/ are
-python3 -m http.server 8000
-# open http://localhost:8000
-```
-
-Vercel serves `.wasm` with the right type (`application/wasm`) automatically.
-If a server does not, the glue prints a warning and falls back to a slower
-loading path. It still works.
+In the website repo: `npm run dev` (Vite dev server), or `npm run build` then
+`npm run preview` to test the production bundle. Workers and ES modules do not
+load from `file://`, so always go through one of these.
 
 ## 11. Limits and gotchas
 
@@ -595,7 +584,7 @@ loading path. It still works.
 | Debug build (`wasm-pack build --dev`) | **not tested**: debug builds use bigger stack frames, so deep recursion might overflow wasm's 1 MB stack before the 1000-call limit | use the default release build for the site |
 | `lang="html"` in the output | a page without `lang = ...` gets `<html lang="html">`, the same as the CLI | not changed here. Probably a wrong default, worth a separate issue |
 | CI | only builds the CLI; nothing checks the wasm build still compiles | could add a `cargo build --lib --target wasm32-unknown-unknown` step |
-| Interpreter changes | the website keeps the old `.wasm` until you rebuild and copy | section 10, option 1 steps 1–3 |
+| Interpreter changes | reach the site automatically once `lab-tests` passes on `main` | the sync workflow (section 10) |
 
 ## 12. Glossary
 

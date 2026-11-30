@@ -17,7 +17,10 @@ on:
 env:
   WEBSITE_REPO: d3nzus/framyr-site   # the website (Vite + React), deployed to framyr.vercel.app
   WEBSITE_BRANCH: main               # the branch Vercel deploys from
-  WEBSITE_DIR: public/framyr         # Vite serves public/ as-is, at /framyr/...
+  # Generated files only: the folder is wiped and refilled on every run, so
+  # nothing hand-written (like the playground's worker) may live in it.
+  # Inside src/ so TypeScript reads framyr.d.ts and Vite bundles the wasm.
+  WEBSITE_DIR: src/framyr-wasm
 
 jobs:
   sync:
@@ -53,9 +56,14 @@ jobs:
       - name: Copy the build into the website and push
         working-directory: website
         run: |
+          # the files' old location; already-gone is fine
+          rm -rf public/framyr
+          # delete everything, then copy the fresh build, so a file the build
+          # no longer produces cannot linger
+          rm -rf "$WEBSITE_DIR"
           mkdir -p "$WEBSITE_DIR"
-          cp ../pkg/framyr.js ../pkg/framyr_bg.wasm "$WEBSITE_DIR/"
-          git add "$WEBSITE_DIR"
+          cp ../pkg/framyr.js ../pkg/framyr_bg.wasm ../pkg/framyr.d.ts "$WEBSITE_DIR/"
+          git add -A .
           # nothing changed (e.g. a docs-only commit): no empty commit, no redeploy
           if git diff --cached --quiet; then
             echo "Playground files unchanged; nothing to push."
