@@ -963,8 +963,8 @@ the REPL; the entry point only selects whether bare values are displayed.
 Element literals are expressions that render eagerly to component values. This
 keeps `Value` owned (no borrowed ASTs or source lifetimes), makes reuse a simple
 HTML fragment insertion, and matches the imperative rule that a `let` initializer
-is evaluated when the `let` runs. Lazy templates, component props, and closures
-would each need a larger evaluation model, so they remain future work.
+is evaluated when the `let` runs. Lazy templates and component props would each
+need a larger evaluation model, so they remain future work.
 
 ## Known limitations
 
@@ -980,7 +980,7 @@ would each need a larger evaluation model, so they remain future work.
   Content Security Policy.
 - Component values are eager HTML snapshots, not lazy templates. Reusing one does
   not re-run its body or update it after outer bindings change. There are no
-  component props or closures yet.
+  component props yet.
 - A bare component expression at top level is still a bare expression: plain file
   execution computes and discards it. Use the component inside an element body or
   pass it to `render`.
@@ -988,16 +988,18 @@ would each need a larger evaluation model, so they remain future work.
   the REPL. Its first argument must evaluate to a component value. It overwrites
   an existing sibling `.html` file. Its document options are limited to `title`
   and `lang`.
-- Direct element statements are still rejected inside `if`/`while` and script
-  bodies; element expressions may be used there as values. Component values used
-  as script expressions are a runtime error.
+- Direct element statements are still rejected inside script, style, and
+  stylesheet bodies; element expressions may be used there as values. Component
+  values used as script expressions are a runtime error.
 - `script`, `style`, and `stylesheet` content written in the body is emitted raw;
   a literal closing tag in it is not escaped. Linked files are checked for their
   closing tag instead. Only `src` is allowed on these elements; other attributes
   and event attributes are rejected.
 - `src` inlines files; it never emits `<script src>` or `<link>` tags, so
   remote URLs are not supported.
-- Extremely deep expressions can overflow the host stack (#53).
+- Source nesting deeper than 1000 levels is a syntax error (exit 65), not a
+  crash; see the nesting limit under
+  [Control flow and functions](#control-flow-and-functions).
 
 ## Changelog
 
