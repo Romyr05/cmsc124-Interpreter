@@ -58,44 +58,63 @@ Program output goes to stdout; diagnostics go to stderr.
 
 #### Components
 
-The parser recognizes `div`, `text`, `par`, `button`, `box`, `image`, `script`,
-`style`, and `stylesheet`. `div`, `text`, `par`, `button`, `script`, and `style`
-render tags; `stylesheet` is an alias for `style`, and both collect CSS into
-`<head>`. `box` and `image` currently emit only their contents. The broader
-component catalog below includes planned features; entries beyond those nine are
-not recognized as element keywords yet.
+The parser recognizes `div`, `text`, `par`, `button`, `box`, `image`, `input`,
+`checkbox`, `radio`, `slider`, `dropdown`, `option`, `icon`, `list`, `item`,
+`grid`, `row`, `column`, `script`, `style`, and `stylesheet`.
 
-| Keyword | function |
-|---|---|
-| `div` | container component, wraps other components |
-| `text` | heading rendered as `<h1>` |
-| `button` | HTML button, optionally with an `on_click` handler |
-| `box` | similar to div but predetermined height and width; currently emits only its contents |
-| `image` | parsed element; image rendering is planned |
-| `par` | paragraph rendered as `<p>` |
-| `script` | JavaScript, written in the body or linked with `src`, placed at the end of `<body>` |
-| `style` | CSS, written in the body or linked with `src`, placed in `<head>` |
-| `stylesheet` | alias for `style`; CSS written in the body or linked with `src` |
-| `input` | text entry field |
-| `checkbox` | boolean toggle component |
-| `radio` | single-select option among a group |
-| `slider` | draggable value selector within a range |
-| `dropdown` | collapsible selection list |
-| `icon` | small symbolic graphic |
-| `list` | scrollable collection of items |
-| `grid` | arranges children in rows/columns |
-| `row` | horizontal layout container |
-| `column` | vertical layout container |
+`div`, `text`, `par`, and `button` render normal HTML tags. `box` is a `div` with
+`border:1px solid;` as its default style, so a later `border` attribute overrides
+it. `image` still emits only its contents; it does not render an `<img>` yet.
+`script`, `style`, and `stylesheet` keep their existing raw-source behavior.
+
+| Keyword | Emits | Notes |
+|---|---|---|
+| `div` | `<div>` | container component, wraps other components |
+| `text` | `<h1>` | heading |
+| `par` | `<p>` | paragraph |
+| `button` | `<button>` | optionally with `on_click` |
+| `box` | `<div>` | default `border:1px solid;` |
+| `image` | only its contents | image rendering is still planned |
+| `input` | `<input>` | void; defaults to `type="text"`; no body |
+| `checkbox` | `<input type="checkbox">` | void; no body |
+| `radio` | `<input type="radio">` | void; no body |
+| `slider` | `<input type="range">` | void; no body |
+| `dropdown` | `<select>` | children are normally `option` elements |
+| `option` | `<option>` | used inside `dropdown` |
+| `icon` | `<span>` | `class="icon icon-<name>"`, optional body |
+| `list` | `<ul>` | default `overflow-y:auto;`; children are normally `item` elements |
+| `item` | `<li>` | used inside `list` |
+| `grid` | `<div>` | default `display:grid;` |
+| `row` | `<div>` | default `display:flex;flex-direction:row;` |
+| `column` | `<div>` | default `display:flex;flex-direction:column;` |
+| `script` | `<script>` | raw JavaScript, moved to the end of `<body>` |
+| `style` | `<style>` | raw CSS, collected into `<head>` |
+| `stylesheet` | `<style>` | alias for `style` |
+
+`input`, `checkbox`, `radio`, and `slider` are HTML void elements: they take no
+`{ ... }` body. `icon` accepts an optional body. The other components require a
+body. `option` and `item` are ordinary element keywords, so they can be bound to
+variables and reused like any other component.
 
 
 #### Attributes
 
 These names are reserved attribute keywords. Attributes are evaluated in the
-enclosing scope, before the element body runs, and appear only on elements that
-emit a tag (`div`, `text`, `par`, `button`). `box` and `image` emit only their
-contents, so they reject attributes; `script`, `style`, and `stylesheet` accept
-only `src`. Every attribute may appear at most once per element
-(`Duplicate attribute 'id'.`, exit 65).
+enclosing scope, before the element body runs. Common attributes work on every
+ordinary tag component, including `box` and the native components below.
+`image` still emits only its contents, so it rejects attributes; `script`,
+`style`, and `stylesheet` accept only `src`.
+
+Component-specific options such as `type`, `value`, `name`, `checked`, `min`,
+`max`, `step`, `gap`, `columns`, `rows`, `label`, `selected`, `disabled`,
+`required`, `readonly`, `multiple`, and `placeholder` are **contextual**: they
+are recognized only in attribute position on a component that accepts them. They
+remain ordinary variable names everywhere else, so `let name = "user"` and
+`input(name = name)` both work. An unknown or unsupported option is a parse error
+(exit 65), such as `checked is not supported on input.` Every attribute may
+appear at most once per element (`Duplicate attribute 'id'.`, exit 65).
+
+Common attributes:
 
 | Keyword | function |
 |---|---|
@@ -111,6 +130,30 @@ only `src`. Every attribute may appear at most once per element
 | `on_click` | inline JavaScript click handler, from a string or script component
 | `src` | on `script`, `style`, and `stylesheet`: a file whose text is inlined as the element's content
 
+Component options:
+
+| Option | Used on | Value rules |
+|---|---|---|
+| `type` | `input` | string; defaults to `"text"` |
+| `value` | `input`, `checkbox`, `radio`, `slider`, `option` | text; numbers and booleans are written with the normal value rules |
+| `placeholder` | `input` | string |
+| `name` | `input`, `checkbox`, `radio`, `slider`, `dropdown` | string |
+| `checked` | `checkbox`, `radio` | boolean; `true` emits a bare `checked` |
+| `disabled` | `input`, `checkbox`, `radio`, `slider`, `dropdown`, `option` | boolean |
+| `required` | `input`, `dropdown` | boolean |
+| `readonly` | `input` | boolean |
+| `multiple` | `dropdown` | boolean |
+| `selected` | `option` | boolean |
+| `min`, `max`, `step` | `slider` | text or number |
+| `columns`, `rows` | `grid` | positive whole number; emits `repeat(n, 1fr)` |
+| `gap` | `grid`, `row`, `column` | number becomes pixels, or a raw CSS string |
+| `name` | `icon` | string, required |
+| `label` | `icon` | string; emits `role="img"` and `aria-label` instead of `aria-hidden` |
+| `on_change` | `input`, `checkbox`, `radio`, `slider`, `dropdown` | string or script component; emits `onchange` |
+
+Boolean options require `true` or `false`; any other value is a runtime error.
+`columns` and `rows` must be whole numbers of at least 1.
+
 Invalid values are runtime errors (exit 70). A length or border rejects
 `NaN`, `inf`, a negative number where CSS does not allow one, and an empty
 string. A string value is written as written; it is not parsed or validated as
@@ -120,14 +163,15 @@ CSS. Numbers use the normal value-printing rules, so `10` becomes `10px` and
 
 ## Events
 
-`on_click` is implemented as an attribute that emits an inline `onclick` handler.
-The remaining event handlers are still planned features.
+`on_click` and `on_change` are implemented as attributes that emit inline
+`onclick` and `onchange` handlers. The remaining event handlers are still
+planned features.
 
 | Keyword | Function |
 |---|---|
-| `on_click` | runs JavaScript when the element is clicked |
+| `on_click` | runs JavaScript when the element is clicked; all ordinary tag components |
+| `on_change` | runs JavaScript when a form control's value changes; `input`, `checkbox`, `radio`, `slider`, `dropdown` |
 | `on_hover` | runs a function on mouse hover (planned) |
-| `on_change` | runs a function when value changes (planned) |
 | `on_submit` | runs a function on form submission (planned) |
 | `on_focus` | runs a function when component gains focus (planned) |
 | `on_blur` | runs a function when component loses focus (planned) |
@@ -253,15 +297,23 @@ renderOption -> ("title" | "lang") "=" expression
 assignment  -> IDENTIFIER "=" expression
 exprStmt    -> expression
 
-element     -> ELEMENT "(" attributes? ")" "{" body "}"
+element     -> ELEMENT "(" attributes? ")" ( "{" body "}" )?
              | ( "script" | "style" | "stylesheet" ) "(" attributes ")"
                                          # only when attributes include src
-ELEMENT     -> "button" | "box" | "text" | "image" | "div" | "par" | "script"
-             | "style" | "stylesheet"
+                                         # body: required except the void
+                                         # controls input, checkbox, radio,
+                                         # and slider (forbidden) and icon
+                                         # (optional)
+ELEMENT     -> "button" | "box" | "text" | "image" | "div" | "par" | "input"
+             | "checkbox" | "radio" | "slider" | "dropdown" | "option" | "icon"
+             | "list" | "item" | "grid" | "row" | "column" | "script" | "style"
+             | "stylesheet"
 attributes  -> attribute ( "," attribute )*
-attribute   -> ATTRIBUTE "=" expression
+attribute   -> ( ATTRIBUTE | IDENTIFIER ) "=" expression
 ATTRIBUTE   -> "id" | "class" | "align" | "padding" | "margin"
              | "height" | "width" | "color" | "border" | "on_click" | "src"
+                                         # IDENTIFIER options are accepted only
+                                         # on a component that declares them
 body        -> ( child | NEWLINE )*
 child       -> element | ifStmt | whileStmt | letDecl | constDecl | funDecl
              | assignment | exprStmt
@@ -595,10 +647,11 @@ pass it to `render`.
 
 ### on_click
 
-- Syntax: `button(on_click = expression) { ... }`. It is also allowed on `div`,
-  `text`, and `par`. `box`, `image`, `script`, `style`, and `stylesheet`
-  currently reject it because they have no normal element tag for the handler
-  to attach to.
+- Syntax: `button(on_click = expression) { ... }`. It is allowed on every
+  ordinary tag component, including `box` and the native components. `image`
+  rejects it because it has no tag of its own; `script`, `style`, and
+  `stylesheet` reject it because they have no visible element for the handler to
+  attach to.
 - The expression is evaluated in the enclosing scope before the element body
   runs, like `color`. It must produce either:
   - a string, used directly as JavaScript source, or
@@ -643,6 +696,23 @@ pass it to `render`.
   state that changes while the page is open.
 - Inline handlers may be blocked by a strict Content Security Policy (see Known
   limitations).
+
+### on_change
+
+- Syntax: `input(on_change = expression)`. It is allowed on `input`, `checkbox`,
+  `radio`, `slider`, and `dropdown`; other elements report
+  `on_change is not supported on <element>.` (exit 65).
+- Like `on_click`, the expression must be a JavaScript string or a script
+  component. The handler is emitted as a double-quoted `onchange` attribute and
+  script components are not also emitted as `<script>`.
+- A duplicate `on_change` on one element is a parse error.
+
+  ```
+  input(name = "user", on_change = "saveUser(event.target.value)")
+  dropdown(on_change = "applyFilter()") {
+    option(value = "all") { "All" }
+  }
+  ```
 
 ### Truthiness
 
@@ -831,7 +901,7 @@ tracked in issue #74.
 | tests/lab2 | Parser | sidecar | `--parse` |
 | tests/lab3 | Evaluator | inline | `--eval` |
 | tests/lab4 | Context | inline | none |
-| tests/lab5 | Control flow, render options, script/style/stylesheet elements, linked files, attributes, components, and on_click | inline | none |
+| tests/lab5 | Control flow, render options, script/style/stylesheet elements, linked files, attributes, components, native components, `on_click`, and `on_change` | inline | none |
 
 
 Parser recovery cases run through the same annotated file harness in
@@ -893,12 +963,13 @@ unless it has an `on_click` handler; JavaScript behavior can also be added with 
 nested `script` element.
 
 `div`, `text`, `par`, and `button` generate HTML tags (`div`, `h1`, `p`, and
-`button`). Their attributes are evaluated in the enclosing scope before the body
-runs and escaped for the generated HTML. `color` must be a string, and the CSS
-interprets it. Text content is also escaped. `on_click` expressions are also
-evaluated before the body and emit an inline handler. See
-[Attributes](#attributes) for the full list and value rules; `box` and `image`
-currently emit only their contents and reject attributes.
+`button`); `box` is a `div` with a default border, and the native components map
+to their HTML controls. Their attributes are evaluated in the enclosing scope
+before the body runs and escaped for the generated HTML. `color` must be a
+string, and the CSS interprets it. Text content is also escaped. `on_click` and
+`on_change` expressions are also evaluated before the body and emit inline
+handlers. See [Attributes](#attributes) for the full list and value rules;
+`image` still emits only its contents and rejects attributes.
 
 Run [examples/interactive.fmyr](examples/interactive.fmyr) to see document
 options, component values, and `on_click` together:
@@ -949,6 +1020,9 @@ recursive function builds a countdown:
 
 It prints `cards made: 3`, then writes `examples/functions.html`.
 
+Run [examples/native-components.fmyr](examples/native-components.fmyr) to see the
+form controls and layout components together in one rendered page.
+
 ## Design rationale
 
 Element bodies provide the DSL's nested binding forms. `let` creates a local
@@ -969,13 +1043,19 @@ would each need a larger evaluation model, so they remain future work.
 - REPL submissions must be complete on one line (#74).
 - Parser diagnostics currently lack line numbers (#75).
 - `id`, `class`, `color`, `align`, `padding`, `margin`, `height`, `width`, and
-  `border` affect elements that emit a tag. `box` and `image` currently emit only
-  their contents and reject attributes. Additional components and the remaining
-  events remain planned features.
-- `on_click` only accepts a JavaScript string or a script component. There are no
-  Framyr function handlers yet, and `box`, `image`, `script`, `style`, and
-  `stylesheet` reject the attribute. Inline handlers may be blocked by a strict
-  Content Security Policy.
+  `border` affect every ordinary tag component, including `box`. `image` still
+  emits only its contents and rejects attributes; image rendering remains
+  planned. The remaining events after `on_click` and `on_change` remain planned.
+- `on_click` and `on_change` only accept a JavaScript string or a script
+  component. There are no Framyr function handlers. `image`, `script`, `style`,
+  and `stylesheet` reject event attributes. Inline handlers may be blocked by a
+  strict Content Security Policy.
+- `dropdown` and `list` do not structurally enforce their child components;
+  `option` inside `dropdown` and `item` inside `list` produce the intended HTML,
+  but other children are written as-is.
+- Layout components use their default inline styles only. `row`, `column`, and
+  `grid` expose `gap` and grid sizing, but not flex alignment options yet; use
+  `class` plus a stylesheet for the rest.
 - Component values are eager HTML snapshots, not lazy templates. Reusing one does
   not re-run its body or update it after outer bindings change. There are no
   component props or closures yet.
@@ -1008,6 +1088,7 @@ would each need a larger evaluation model, so they remain future work.
 | Lab 4 | Mutable bindings, lexical body scopes, explicit printing, file execution, and scoped button colors. |
 | Lab 5 | `render(element, title = ..., lang = ...)` customizes the document wrapper and ends interpretation; `script() {}` embeds raw JavaScript; `style() {}` and `stylesheet() {}` embed CSS into `<head>`; `src` inlines linked `.js`/`.css` files; all scripts move to the end of `<body>`. |
 | Components | Element literals are expressions; `let`/assignment can bind any component; component values are inserted raw as children; `render` accepts an element or component variable; script components retain raw JavaScript. |
-| Events | `on_click = <string or script component>` emits an inline `onclick` handler on `button`, `div`, `text`, and `par`. |
+| Events | `on_click = <string or script component>` emits an inline `onclick` handler on ordinary tag components; `on_change` does the same for form controls. |
+| Native components | Added `input`, `checkbox`, `radio`, `slider`, `dropdown`, `option`, `icon`, `list`, `item`, `grid`, `row`, and `column`. `box` is now a `div` with a default border. Component options are contextual names rather than reserved keywords. |
 | Styling | `id` and `class` emit HTML attributes; `align`, `padding`, `margin`, `height`, `width`, `border`, and `color` emit CSS; numbers become pixels for lengths. Added `stylesheet()` as an alias for `style()`. |
 | Functions | `function` declarations and expressions, calls with arity checks, `return`, lexical scope with closures that capture variables, a 1000-call depth limit, and natives `print`, `to_string`, `length`, `type_of` (`print` is now a native call, not a statement). |

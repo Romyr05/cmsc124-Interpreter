@@ -1,0 +1,24 @@
+# Native components: form controls, media, and layout.
+let save = script() { "console.log('saved')" }
+
+render(column(gap = 12) {
+  text() { "Profile" }
+  icon(name = "star", label = "Featured")
+  input(name = "user", placeholder = "Username", on_change = save)
+  input(type = "password", name = "pass", placeholder = "Password")
+  checkbox(name = "news", checked = true)
+  radio(name = "role", value = "dev", checked = true)
+  slider(name = "volume", min = 0, max = 100, value = 50)
+  dropdown(name = "team") {
+    option(value = "design", selected = true) { "Design" }
+    option(value = "build") { "Engineering" }
+  }
+  list() {
+    item() { "First" }
+    item() { "Second" }
+  }
+  grid(columns = 2, gap = 8) {
+    par() { "A" }
+    par() { "B" }
+  }
+}, title = "Native components")

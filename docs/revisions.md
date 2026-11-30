@@ -90,7 +90,7 @@
     ```
 2. `align`, `padding`, `margin`, `height`, `width`, `border`, and `color` are emitted as CSS. A number becomes pixels for the length attributes; a string is written as CSS as-is. `align` accepts `start`, `center`, or `end`. A number for `border` means `<n>px solid`.
 3. Invalid attribute values are runtime errors (exit 70), and every attribute may appear at most once per element (`Duplicate attribute 'id'.`, exit 65).
-4. `box` and `image` reject attributes because they emit only their contents; `script`, `style`, and `stylesheet` accept only `src`.
+4. `image` rejects attributes because it emits only its contents; `box` now accepts common attributes and renders a `div` with a default border. `script`, `style`, and `stylesheet` accept only `src`.
 5. `stylesheet() { ... }` is an alias for `style() { ... }`: both collect CSS into `<head>` and support `src`.
 6. Text inside `box` and `image` is HTML-escaped like other element text. (#87)
 
@@ -104,3 +104,21 @@
 3. Stored as its own node (`Expr::Interpolated`), not rewritten to `+ to_string(...)`: shadowing `to_string` can't break it, and appending in a loop stays fast.
 4. Not inside `script()`/`style()` strings: there `${ }` stays for JavaScript template literals.
 5. In a string that spans several lines, an error in `${name}` points at that name's own line, not the line where the string closes.
+
+### Native components
+1. Added `input`, `checkbox`, `radio`, `slider`, `dropdown`, `option`, `icon`, `list`, `item`, `grid`, `row`, and `column`.
+    ```fmyr
+    input(name = "user", placeholder = "Name")
+    checkbox(name = "news", checked = true)
+    dropdown(name = "team") { option(value = "dev") { "Developer" } }
+    grid(columns = 2, gap = 8) { par() { "A" } par() { "B" } }
+    ```
+2. `box` is now a `div` with default `border:1px solid;`, so it accepts common attributes and `on_click`. A later `border` attribute overrides the default.
+3. `input`, `checkbox`, `radio`, and `slider` are void components: `input()` takes no body. `icon` takes an optional body.
+4. Component options are contextual names, not reserved keywords. `let name`, `let value`, `let step`, and `let label` still work, and `input(name = name)` reads the option only in attribute position.
+5. Boolean options emit a bare attribute when true and nothing when false:
+    ```fmyr
+    checkbox(checked = true)   # <input type="checkbox" checked>
+    ```
+6. `on_change` emits `onchange` and accepts a string or script component on form controls.
+7. Removed "yet" from unsupported-feature error messages, e.g. `on_click is not supported on script.` and `Operator not supported.`

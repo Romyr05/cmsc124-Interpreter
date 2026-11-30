@@ -5,8 +5,8 @@ a language for building GUIs from components that compiles to HTML.
 
 ## Features
 
-- Highlighting for keywords, elements (`div`, `text`, `button`, ...), attributes,
-  strings, numbers, comments, and built-in functions
+- Highlighting for keywords, elements (`div`, `input`, `grid`, ...), attributes,
+  component options, strings, numbers, comments, and built-in functions
 - Bracket matching and auto-closing for `()`, `{}`, and `""`
 - Comment toggling (`#` line comments, `#* ... *#` block comments)
 
