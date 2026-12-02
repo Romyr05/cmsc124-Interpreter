@@ -860,7 +860,8 @@ impl<'a> Parser<'a> {
             return Err(ParseError {
                 token: name_token,
                 message: "Expected an attribute name (id, class, align, padding, margin, \
-                          height, width, color, border, on_click, src, or a component option)"
+                          height, width, color, border, an event such as on_click, src, \
+                          or a component option)"
                     .to_string(),
             });
         };
