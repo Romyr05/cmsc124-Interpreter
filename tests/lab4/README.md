@@ -58,6 +58,7 @@ Run each demonstration in a fresh session:
 | `manual/outer_assignment_survives.repl` | An inner error occurs, but the completed outer assignment remains: count is 2. |
 | `manual/failed_initializer.repl` | `missing` and `fresh` are undefined. A later declaration of fresh works; values are 9 and 8. |
 | `manual/static_error.repl` | The malformed submission is rejected; fresh remains undefined, while saved is still 8. |
+| `manual/multiline.repl` | A `div() {` body entered over several lines renders the red button, and the continuation prompt is `..`. After the body closes, `shade` is still blue: the body's binding did not leak. |
 
 These checks demonstrate that restoring the active scope does not roll back outer
 assignments, that body-local bindings are gone after both success and failure,
@@ -72,7 +73,7 @@ and that initializer/syntax errors create no half-finished binding.
 Expect:
 
 ```html
-<!DOCTYPE html><html lang="html"><head></head><body><div style="color:blue;">Choose an action: <button style="color:red;">Submit</button></div></body></html>
+<!DOCTYPE html><html lang="en"><head></head><body><div style="color:blue;">Choose an action: <button style="color:red;">Submit</button></div></body></html>
 blue
 ```
 

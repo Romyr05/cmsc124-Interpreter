@@ -100,7 +100,10 @@ pub fn is_css_element(token_type: TokenType) -> bool {
 }
 
 pub fn is_event_name(name: &str) -> bool {
-    matches!(name, "on_click" | "on_change")
+    matches!(
+        name,
+        "on_click" | "on_hover" | "on_focus" | "on_blur" | "on_change" | "on_submit"
+    )
 }
 
 pub fn is_attribute_keyword(token_type: TokenType) -> bool {
@@ -168,7 +171,11 @@ pub fn attribute_name(token_type: TokenType) -> &'static str {
 pub fn event_html_name(name: &str) -> &'static str {
     match name {
         "on_click" => "onclick",
+        "on_hover" => "onmouseover",
+        "on_focus" => "onfocus",
+        "on_blur" => "onblur",
         "on_change" => "onchange",
+        "on_submit" => "onsubmit",
         _ => "?event",
     }
 }

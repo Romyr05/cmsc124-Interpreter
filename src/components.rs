@@ -29,8 +29,15 @@ pub const COMMON_ATTRIBUTES: &[&str] = &[
     "id", "class", "align", "padding", "margin", "height", "width", "color", "border",
 ];
 
-const CLICK: &[&str] = &["on_click"];
-const FORM_EVENTS: &[&str] = &["on_click", "on_change"];
+const POINTER_EVENTS: &[&str] = &["on_click", "on_hover", "on_focus", "on_blur"];
+const FORM_EVENTS: &[&str] = &[
+    "on_click",
+    "on_hover",
+    "on_focus",
+    "on_blur",
+    "on_change",
+    "on_submit",
+];
 
 static DIV: ComponentSpec = ComponentSpec {
     tag: "div",
@@ -38,7 +45,7 @@ static DIV: ComponentSpec = ComponentSpec {
     body: BodyPolicy::Required,
     common_attributes: true,
     options: &[],
-    events: CLICK,
+    events: POINTER_EVENTS,
     default_style: "",
     fixed_attributes: &[],
 };
@@ -118,7 +125,7 @@ static OPTION: ComponentSpec = ComponentSpec {
     body: BodyPolicy::Required,
     common_attributes: true,
     options: &["value", "selected", "disabled"],
-    events: CLICK,
+    events: POINTER_EVENTS,
     default_style: "",
     fixed_attributes: &[],
 };
@@ -129,7 +136,20 @@ static ICON: ComponentSpec = ComponentSpec {
     body: BodyPolicy::Optional,
     common_attributes: true,
     options: &["name", "label"],
-    events: CLICK,
+    events: POINTER_EVENTS,
+    default_style: "",
+    fixed_attributes: &[],
+};
+
+// An image is a void tag. `src` is an ordinary HTML attribute here, unlike the
+// raw-text elements where it inlines a file.
+static IMAGE: ComponentSpec = ComponentSpec {
+    tag: "img",
+    void_tag: true,
+    body: BodyPolicy::Forbidden,
+    common_attributes: true,
+    options: &["src", "alt"],
+    events: POINTER_EVENTS,
     default_style: "",
     fixed_attributes: &[],
 };
@@ -177,6 +197,7 @@ pub fn spec(kind: TokenType) -> Option<&'static ComponentSpec> {
         TokenType::Dropdown => Some(&DROPDOWN),
         TokenType::Option => Some(&OPTION),
         TokenType::Icon => Some(&ICON),
+        TokenType::Image => Some(&IMAGE),
         TokenType::List => Some(&LIST),
         TokenType::Item => Some(&ITEM),
         TokenType::Grid => Some(&GRID),
