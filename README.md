@@ -701,7 +701,7 @@ done
 
 ## Sample code
 
-Full programs are in [examples/](examples): `scoped-button.fmyr`, `interactive.fmyr`, `components.fmyr`, and `functions.fmyr`.
+Full programs are in [examples/](examples): `scoped-button.fmyr`, `interactive.fmyr`, `components.fmyr`, `functions.fmyr`, `native-components.fmyr`, and `styles.fmyr`.
 
 ### Elements and attributes
 
@@ -807,6 +807,8 @@ This writes `examples/interactive.html` with `<html lang="en">`, a `<title>`, an
 ```
 
 [examples/native-components.fmyr](examples/native-components.fmyr) puts the form controls and layout components together in one rendered page.
+
+[examples/styles.fmyr](examples/styles.fmyr) combines `id`, `class`, CSS attributes, `box`, `row`, and a `stylesheet()` in one rendered page.
 
 ## Design rationale
 
