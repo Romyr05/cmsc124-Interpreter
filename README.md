@@ -30,7 +30,7 @@ Framyr is an imperative GUI DSL engine for building web pages, written in Rust. 
 
 - `render(element, title = ..., lang = ...)` writes a sibling `.html` file named after the source file, then stops. See [render](#render).
 - File execution, `--eval`, and `--parse` check the whole source for scan/parse errors before running anything. `--tokenize` prints tokens and reports scanner errors without executing the program.
-- The REPL validates each submitted line before running it and keeps earlier session bindings after errors.
+- The REPL validates each submitted form before running it and keeps earlier session bindings after errors.
 - Program output goes to stdout; diagnostics go to stderr. Exit codes are listed under [Errors and diagnostics](#errors-and-diagnostics).
 
 ## File extension
@@ -660,7 +660,7 @@ Natives are written in Rust and bound one scope outside the global scope before 
 ```
 
 - Scanner, parser, and runtime diagnostics include a one-based source line
-- The REPL prints errors to stderr and returns to the prompt; its global bindings survive. Input is one complete line at a time
+- The REPL prints errors to stderr and returns to the prompt; its global bindings survive. A form may span lines while a `{`, `(`, string, or block comment is still open, with `..` as the continuation prompt
 
 | Failure                                                       | Exit code |
 | ------------------------------------------------------------- | --------- |
@@ -832,7 +832,7 @@ This writes `examples/interactive.html` with `<html lang="en">`, a `<title>`, an
 
 ## Known limitations
 
-- **REPL input is one line at a time** (#74). A nested element must be typed on a single line.
+- **REPL editing is minimal.** Input is not editable or recallable, and a form still waiting for its closing `}` or `)` must be finished or abandoned with EOF/`Ctrl-D`.
 - **Parse errors have no line numbers** (#75). They name the token but not where it is.
 - **`image` emits no tag.** It outputs only its contents and rejects attributes; image rendering is planned.
 - **Only `on_click` and `on_change`.** The other events are planned (#105). A handler must be a JavaScript string or script component, not a Framyr function, and inline handlers may be blocked by a strict Content Security Policy.
@@ -850,6 +850,8 @@ This writes `examples/interactive.html` with `<html lang="en">`, a `<title>`, an
 | Activity          | What changed in the language |
 |-------------------|------------------------------|
 | Lab 1             | Token stream, keywords, literals, operators, and comments. |
+| Lab 2             | Recursive-descent parser: expression precedence and associativity, exponents, unary and logical operators, elements and attributes, and error recovery that reports every syntax error before anything runs. |
+| Lab 3             | Tree-walking evaluator: numbers, strings, booleans, and null; arithmetic, comparison, equality, and logic; string escaping and concatenation; grouping and variables; elements evaluate to HTML. |
 | Progress report 1 | defined valid tokens and operators (ie. Grammars) |
 | Progress report 2 | expanded on keywords and allowed tokenizer to detect them |
 | Lab 4             | Mutable bindings, lexical body scopes, explicit printing, file execution, and scoped button colors. |
