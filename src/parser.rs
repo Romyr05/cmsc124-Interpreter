@@ -877,12 +877,15 @@ impl<'a> Parser<'a> {
         }
 
         // src links a file whose text replaces the body, so it only makes sense
-        // on the raw-text elements.
-        if candidate == "src" && !is_raw_text_element(element_kind) {
+        // on the raw-text elements. On an image it is a plain HTML attribute.
+        if candidate == "src"
+            && !is_raw_text_element(element_kind)
+            && element_kind != TokenType::Image
+        {
             return Err(ParseError {
                 token: name_token,
                 message: format!(
-                    "src is only allowed on script, style, or stylesheet, not {}.",
+                    "src is only allowed on script, style, stylesheet, or image, not {}.",
                     element_name(element_kind)
                 ),
             });

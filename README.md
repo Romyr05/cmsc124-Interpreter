@@ -71,7 +71,7 @@ code --install-extension extensions/framyr-0.1.0.vsix
 | `par`                  | `<p>` paragraph                                                              |
 | `button`               | `<button>`                                                                   |
 | `box`                  | `<div>` with a default `border:1px solid;`, which a `border` attribute overrides |
-| `image`                | its contents only, no tag yet                                                |
+| `image`                | `<img>`; void; `src` and `alt` become HTML attributes                       |
 | `input`                | `<input>`, `type="text"` by default; void                                    |
 | `checkbox`             | `<input type="checkbox">`; void                                              |
 | `radio`                | `<input type="radio">`; void                                                 |
@@ -87,7 +87,7 @@ code --install-extension extensions/framyr-0.1.0.vsix
 | `script`               | JavaScript, written in the body or linked with `src`, placed at the end of `<body>` |
 | `style` / `stylesheet` | CSS, written in the body or linked with `src`, placed in `<head>`; two names for the same element |
 
-Void elements (`input`, `checkbox`, `radio`, `slider`) take no `{ ... }` body, `icon`'s body is optional, and every other element requires one.
+Void elements (`input`, `checkbox`, `radio`, `slider`, `image`) take no `{ ... }` body, `icon`'s body is optional, and every other element requires one.
 
 #### Attributes
 
@@ -103,9 +103,9 @@ Void elements (`input`, `checkbox`, `radio`, `slider`) take no `{ ... }` body, `
 | `on_hover`, `on_focus`, `on_blur` | inline JavaScript handlers, emitted as `onmouseover`, `onfocus`, and `onblur`   |
 | `on_change`                  | inline JavaScript change handler on form controls (see [on_change](#on_change))     |
 | `on_submit`                  | inline JavaScript submit handler on form controls (see [on_submit](#on_submit))     |
-| `src`                        | on `script`, `style`, and `stylesheet` only: a file inlined as the element's content |
+| `src`                        | on `image`, an HTML `src` attribute; on `script`, `style`, and `stylesheet`, a file inlined as the element's content |
 
-- Applies to: every element with a tag of its own, including `box` and the native components. `image` rejects attributes; `script`, `style`, and `stylesheet` accept only `src`
+- Applies to: every element with a tag of its own, including `box`, `image`, and the native components. `script`, `style`, and `stylesheet` accept only `src`
 - Evaluated in the enclosing scope before the body runs, at most once per element (`Duplicate attribute 'id'.`, exit 65)
 - Invalid values are runtime errors (exit 70): wrong types, empty strings, `NaN`/`inf`, and negative lengths where CSS doesn't allow them. String values are written as-is, not validated as CSS
 
@@ -426,11 +426,22 @@ div() {
 
 ### Element rendering
 
-- Each element emits the tag listed under [Elements](#elements); `image` emits only its contents
+- Each element emits the tag listed under [Elements](#elements)
 - Text content is HTML-escaped
 - Attribute expressions run in the enclosing scope before the body runs, so they can't see the body's declarations
 - `id` and `class` become HTML attributes; the styling attributes are collected into one `style` attribute (`style="color:blue;padding:10px;"`). Values are HTML-escaped, and CSS interprets them
 - A failing top-level element emits no partial HTML, though any `print` already executed inside it stays visible
+
+### image
+
+```
+image(src = "assets/logo.png", alt = "Framyr", width = 120)
+```
+
+- Renders `<img>`; it takes no body and is written with no closing tag
+- `src` and `alt` become HTML attributes, escaped like other attribute values. The source is written as given: it is not read, inlined, or checked, so it resolves relative to the page in the browser
+- `width`, `height`, `class`, `id`, and the other common attributes work as usual (`width` and `height` become CSS)
+- An image without `src` emits a bare `<img>`, which shows nothing
 
 ### print
 
@@ -507,7 +518,7 @@ render(box() { text() { "Hello" } }, title = "Greeting", lang = "en")
 
 ### on_click
 
-- Allowed on: every element with a tag of its own, including `box` and the native components. `image`, `script`, `style`, and `stylesheet` reject it, since they have no visible tag to attach it to
+- Allowed on: every element with a tag of its own, including `box`, `image`, and the native components. `script`, `style`, and `stylesheet` reject it, since they have no visible tag to attach it to
 - Value: a string, used as JavaScript source, or a script component, whose raw body is used. Anything else, including a Framyr function, is `on_click handler must be a string or a script component.` (exit 70)
 - Evaluated in the enclosing scope before the body, like `color`
 - A script component used as a handler is not also emitted as `<script>`; use it as a child too if you want both
@@ -859,14 +870,14 @@ This writes `examples/interactive.html` with `<html lang="en">`, a `<title>`, an
 
 - **REPL editing is minimal.** Input is not editable or recallable, and a form still waiting for its closing `}` or `)` must be finished or abandoned with EOF/`Ctrl-D`.
 - **Parse errors have no line numbers** (#75). They name the token but not where it is.
-- **`image` emits no tag.** It outputs only its contents and rejects attributes; image rendering is planned.
+- **Image sources are not fetched or checked.** `src` is written as given, so a missing or remote file is the browser's problem, not a build error.
 - **Event handlers are inline only.** A handler must be a JavaScript string or script component, not a Framyr function, and inline handlers may be blocked by a strict Content Security Policy.
 - **`dropdown` and `list` don't check their children.** `option` and `item` give the intended HTML, but other children are written as-is.
 - **Layout options are minimal.** `row`, `column`, and `grid` expose `gap` and grid sizing but no flex alignment; use `class` with a stylesheet for the rest.
 - **Components are snapshots.** Reusing one doesn't re-run its body or see later changes to outer bindings; call a function that returns the element to get a fresh one.
 - **`render` is limited.** Top level only, once per file, not in the REPL, overwrites an existing `.html`, and supports only `title` and `lang`.
 - **Elements can't appear in function, script, style, or stylesheet bodies.** Return an element from a function instead.
-- **`src` only inlines.** It never emits `<script src>` or `<link>`, so remote URLs aren't supported.
+- **`src` only inlines on raw-text elements.** On `script`, `style`, and `stylesheet` it reads the file instead of emitting `src` (or `<link>`), so remote URLs aren't supported there. On `image` it is a plain HTML attribute.
 - **Some function cycles are never freed.** A function made in an inner block and assigned to an outer variable keeps its scope until the process exits. Harmless for a single page build, but a long REPL session can grow.
 - **One numeric type.** All numbers are `f64`, so whole numbers are floating point too.
 
@@ -886,4 +897,4 @@ This writes `examples/interactive.html` with `<html lang="en">`, a `<title>`, an
 | Functions         | `function` declarations and expressions, calls with arity checks, `return`, lexical scope with closures that capture variables, a 1000-call depth limit, and natives `print`, `to_string`, `length`, `type_of` (`print` is now a native call, not a statement). |
 | Robustness        | String escapes `\" \\ \n \t \$` (raw inside `script`/`style`), a 1000-level nesting limit, `${name}` string interpolation, elements inside `if`/`while`, `const` declarations. |
 | Styling           | `id` and `class` emit HTML attributes; `align`, `padding`, `margin`, `height`, `width`, `border`, and `color` emit CSS; numbers become pixels for lengths. Added `stylesheet()` as an alias for `style()`. |
-| Native components | Added `input`, `checkbox`, `radio`, `slider`, `dropdown`, `option`, `icon`, `list`, `item`, `grid`, `row`, and `column`. `box` is now a `div` with a default border. Component options are contextual names rather than reserved keywords. |
+| Native components | Added `input`, `checkbox`, `radio`, `slider`, `dropdown`, `option`, `icon`, `list`, `item`, `grid`, `row`, and `column`. `box` is now a `div` with a default border; `image` renders `<img>` with `src` and `alt`. Component options are contextual names rather than reserved keywords. |

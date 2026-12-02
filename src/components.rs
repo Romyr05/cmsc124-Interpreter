@@ -141,6 +141,19 @@ static ICON: ComponentSpec = ComponentSpec {
     fixed_attributes: &[],
 };
 
+// An image is a void tag. `src` is an ordinary HTML attribute here, unlike the
+// raw-text elements where it inlines a file.
+static IMAGE: ComponentSpec = ComponentSpec {
+    tag: "img",
+    void_tag: true,
+    body: BodyPolicy::Forbidden,
+    common_attributes: true,
+    options: &["src", "alt"],
+    events: POINTER_EVENTS,
+    default_style: "",
+    fixed_attributes: &[],
+};
+
 static LIST: ComponentSpec = ComponentSpec {
     tag: "ul",
     default_style: "overflow-y:auto;",
@@ -184,6 +197,7 @@ pub fn spec(kind: TokenType) -> Option<&'static ComponentSpec> {
         TokenType::Dropdown => Some(&DROPDOWN),
         TokenType::Option => Some(&OPTION),
         TokenType::Icon => Some(&ICON),
+        TokenType::Image => Some(&IMAGE),
         TokenType::List => Some(&LIST),
         TokenType::Item => Some(&ITEM),
         TokenType::Grid => Some(&GRID),
