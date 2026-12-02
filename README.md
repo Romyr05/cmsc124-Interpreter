@@ -454,11 +454,11 @@ render(box() { text() { "Hello" } }, title = "Greeting", lang = "en")
 - First argument: an expression that evaluates to a component value, an element literal or a variable holding one. A script component renders as `<script>...</script>` at the end of the body
 - `render()` and expressions that can never be a component, e.g. `render(5)` or `render(1 + 2)`, are syntax errors (exit 65): `render() expects an element or a component value.` A variable is checked at runtime, so `let x = 5` then `render(x)` is the same message as a runtime error (exit 70)
 - `title`: evaluated in the enclosing scope, converted with the value printing rules, HTML-escaped, and written as `<title>...</title>`
-- `lang`: same conversion, used for `<html lang="...">`. The default is `"html"`
+- `lang`: same conversion, used for `<html lang="...">`. The default is `"en"`
 - `title` and `lang` must be plain text: a component is `title expects text, not a component.` (exit 70; `lang` reports the same way)
 - Options may appear in any order. Unknown, duplicate, or malformed options are syntax errors (exit 65)
 - Option expressions run before the component expression, so they can't read bindings declared inside an inline element body
-- Document layout: `<head>` holds the title, then every collected `<style>` in source order. `<body>` holds the HTML, then every collected `<script>` in source order. With no options and no styles, the wrapper is `<html lang="html"><head></head>`
+- Document layout: `<head>` holds the title, then every collected `<style>` in source order. `<body>` holds the HTML, then every collected `<script>` in source order. With no options and no styles, the wrapper is `<html lang="en"><head></head>`
 - Placement: top level only, at most one per file
 - Output path: the source file with `.html` in place of its extension, e.g. `examples/demo.fmyr` writes `examples/demo.html`. An existing file is overwritten
 - After a successful write, interpretation stops. Top-level elements before `render` still print their own documents to stdout
@@ -718,7 +718,7 @@ print(shade)
 ```
 
 ```html
-<!DOCTYPE html><html lang="html"><head></head><body><div style="color:blue;">Choose an action: <button style="color:red;">Submit</button></div></body></html>
+<!DOCTYPE html><html lang="en"><head></head><body><div style="color:blue;">Choose an action: <button style="color:red;">Submit</button></div></body></html>
 blue
 ```
 
@@ -803,7 +803,7 @@ This writes `examples/interactive.html` with `<html lang="en">`, a `<title>`, an
 [examples/components.fmyr](examples/components.fmyr) binds components to variables and passes one to `render`, writing:
 
 ```html
-<!DOCTYPE html><html lang="html"><head><title>Component values</title></head><body><div><h1>Components as values</h1><p>The card is bound once and passed to render.</p></div></body></html>
+<!DOCTYPE html><html lang="en"><head><title>Component values</title></head><body><div><h1>Components as values</h1><p>The card is bound once and passed to render.</p></div></body></html>
 ```
 
 [examples/native-components.fmyr](examples/native-components.fmyr) puts the form controls and layout components together in one rendered page.
@@ -839,7 +839,7 @@ This writes `examples/interactive.html` with `<html lang="en">`, a `<title>`, an
 - **`dropdown` and `list` don't check their children.** `option` and `item` give the intended HTML, but other children are written as-is.
 - **Layout options are minimal.** `row`, `column`, and `grid` expose `gap` and grid sizing but no flex alignment; use `class` with a stylesheet for the rest.
 - **Components are snapshots.** Reusing one doesn't re-run its body or see later changes to outer bindings; call a function that returns the element to get a fresh one.
-- **`render` is limited.** Top level only, once per file, not in the REPL, overwrites an existing `.html`, and supports only `title` and `lang`. The default `lang` is `html`, which isn't a valid language code (#103).
+- **`render` is limited.** Top level only, once per file, not in the REPL, overwrites an existing `.html`, and supports only `title` and `lang`.
 - **Elements can't appear in function, script, style, or stylesheet bodies.** Return an element from a function instead.
 - **`src` only inlines.** It never emits `<script src>` or `<link>`, so remote URLs aren't supported.
 - **Some function cycles are never freed.** A function made in an inner block and assigned to an outer variable keeps its scope until the process exits. Harmless for a single page build, but a long REPL session can grow.

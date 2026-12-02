@@ -72,7 +72,7 @@ and that initializer/syntax errors create no half-finished binding.
 Expect:
 
 ```html
-<!DOCTYPE html><html lang="html"><head></head><body><div style="color:blue;">Choose an action: <button style="color:red;">Submit</button></div></body></html>
+<!DOCTYPE html><html lang="en"><head></head><body><div style="color:blue;">Choose an action: <button style="color:red;">Submit</button></div></body></html>
 blue
 ```
 

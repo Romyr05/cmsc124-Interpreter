@@ -19,7 +19,7 @@ pub struct DocumentOptions {
 impl Default for DocumentOptions {
     fn default() -> Self {
         DocumentOptions {
-            lang: "html".to_string(),
+            lang: "en".to_string(),
             title: None,
         }
     }
