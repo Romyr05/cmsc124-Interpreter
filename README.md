@@ -654,13 +654,12 @@ Natives are written in Rust and bound one scope outside the global scope before 
 ## Errors and diagnostics
 
 ```text
-Error at '=': Expected variable name after 'let'
+[line 1] Error at '=': Expected variable name after 'let'
 [line 1] Error: Unexpected character: %
 [line 1] Runtime error: Undefined variable 'missing'.
 ```
 
-- Scanner and runtime diagnostics include a one-based source line
-- Parser errors name the offending token, end of line, or end of input, but no line number yet
+- Scanner, parser, and runtime diagnostics include a one-based source line
 - The REPL prints errors to stderr and returns to the prompt; its global bindings survive. Input is one complete line at a time
 
 | Failure                                                       | Exit code |
@@ -670,6 +669,7 @@ Error at '=': Expected variable name after 'let'
 | Lexical or syntax error, before execution                     | 65        |
 | Runtime error (undefined/uninitialized names, redeclaration, type errors, …) | 70 |
 | I/O failure, such as a missing input file                     | 74        |
+| Interpreter bug (panic)                                        | 101       |
 
 ## Testing conventions
 
