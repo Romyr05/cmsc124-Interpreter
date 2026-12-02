@@ -508,7 +508,7 @@ render(box() { text() { "Hello" } }, title = "Greeting", lang = "en")
 - The file is read and inlined when the element runs, so the page stays one self-contained file
 - An unreadable file is `Cannot read file 'assets/missing.css'.` (exit 70)
 - A linked script is escaped like an inline one. A linked style containing `</style` is `File 'x.css' contains '</style>', which cannot be inlined.` (exit 70)
-- `src` is allowed only on `script`, `style`, and `stylesheet` (`src is only allowed on script, style, or stylesheet, not div.`), once per element (`Duplicate attribute 'src'.`), both syntax errors
+- `src` is allowed only on `script`, `style`, `stylesheet`, and `image` (`src is only allowed on script, style, stylesheet, or image, not div.`), once per element (`Duplicate attribute 'src'.`), both syntax errors. On `image` it is an ordinary HTML attribute; elsewhere it inlines a file
 - A script component with `src` stores the file's JavaScript, so it can be an `on_click` handler: `let h = script(src = "handler.js")`
 - `tests/lab5/render/linked_assets.fmyr` writes:
 
